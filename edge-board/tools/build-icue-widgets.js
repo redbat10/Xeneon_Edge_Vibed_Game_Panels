@@ -10,7 +10,7 @@
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'icue-widgets'), PORT = 29450;
 const CLI = path.join(ROOT, 'vendor', 'icuewidget-cli', 'node-bin', 'icuewidget.js');
-const ICONS_JS = fs.readFileSync(path.join(ROOT, 'board', 'icons.js'), 'utf8');   // our own line icons (MIT)
+const ICONS_JS = fs.readFileSync(path.join(ROOT, 'board', 'icons.js'), 'utf8');   // our own line icons (public domain)
 const VERSION = '2.0.' + Math.floor(Date.now() / 60000) % 100000;
 
 // ---------- settings shown in iCUE (each becomes a global variable in the widget)
@@ -271,7 +271,7 @@ for (const [id, w] of Object.entries(W)) {
   const perms = []; if (w.helper) perms.push({ type: 'url', domain: '127.0.0.1', port: PORT }); if (w.net) perms.push({ type: 'url', domain: 'api.open-meteo.com' }, { type: 'url', domain: 'geocoding-api.open-meteo.com' });
   const plugins = []; if (w.sensors) plugins.push('widgetbuilder.sensorsdataprovider:Sensors:1.0'); if (w.fps) plugins.push('widgetbuilder.fpsdataprovider:Fps:1.0');
   const manifest = { author: 'Edge Board (fan project)', id: 'com.edgeboard.' + id, name: title,
-    description: w.desc + (w.helper ? ' Needs the Edge Board running on this PC.' : ' Needs nothing else installed.') + ' Free, MIT licence; not affiliated with Corsair.',
+    description: w.desc + (w.helper ? ' Needs the Edge Board running on this PC.' : ' Needs nothing else installed.') + ' Free, public domain; not affiliated with Corsair.',
     version: VERSION, preview_icon: 'resources/icon.svg', min_framework_version: '1.0.0', min_app_version: '5.47',
     os: [{ platform: 'windows' }], supported_devices: [{ type: 'dashboard_lcd' }], interactive: !!w.helper };
   if (perms.length) manifest.permissions = perms; if (plugins.length) manifest.required_plugins = plugins;

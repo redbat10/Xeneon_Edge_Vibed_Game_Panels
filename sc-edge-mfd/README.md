@@ -76,4 +76,4 @@ Start with **HOW-IT-WORKS.md**. It is written so you, or an AI coding assistant,
 
 ## Licence
 
-Code: MIT (see `LICENSE`). Third-party parts and game art: see `NOTICE.md`.
+Code: public domain, Unlicense (see `LICENSE`): do whatever you want with it. Third-party parts and game art: see `NOTICE.md`.

@@ -1,7 +1,7 @@
 Edge Board - credits and licences
 
-Edge Board              MIT licence (LICENSE). Free fan project; not affiliated with Corsair, Elgato, Discord or any game maker.
-Line icons (icons.js)   drawn for Edge Board, MIT.
+Edge Board              public domain, Unlicense (LICENSE): do whatever you want with it. Free fan project; not affiliated with Corsair, Elgato, Discord or any game maker.
+Line icons (icons.js)   drawn for Edge Board, public domain.
 Node.js (runtime\)      MIT licence, see runtime\LICENSE. https://nodejs.org
 Weather                 Open-Meteo (https://open-meteo.com), free, no account. Data CC BY 4.0. Only your town's coordinates are sent.
 Game icons on cards     taken from each game's own .exe on your PC (never shipped).

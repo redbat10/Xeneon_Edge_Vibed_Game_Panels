@@ -4,7 +4,7 @@ A board for a small touchscreen next to your monitor: clock, weather, PC stats, 
 and a **Games menu** with a touch panel for each game. Made for the **Corsair XENEON EDGE** (2560×720), works on
 **any size** of mini touchscreen. Replaces iCUE's Edge widgets; iCUE isn't needed.
 
-Free (MIT licence), no accounts, no ads. Prefer iCUE? Use our tiles and buttons **inside** iCUE instead (see
+Free and public domain (Unlicense: do whatever you want with it), no accounts, no ads. Prefer iCUE? Use our tiles and buttons **inside** iCUE instead (see
 **Using it with iCUE**). Nothing leaves your PC except your town's coordinates, sent to open-meteo.com
 for the weather. Unofficial fan project, not affiliated with Corsair, Elgato, Discord or any game maker.
 
@@ -240,4 +240,4 @@ Change what you like, or give the files to an AI and describe what you want.
 | `GAME-PANELS.md` | how to make game panels |
 | `config.default.json` | default settings; yours are saved in `config.json` |
 | `runtime\` | Node.js (MIT) |
-| `CREDITS.txt`, `LICENSE` | credits and the MIT licence |
+| `CREDITS.txt`, `LICENSE` | credits and the licence (Unlicense, public domain) |

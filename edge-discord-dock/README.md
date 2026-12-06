@@ -259,11 +259,11 @@ against iCUE's rules and prints warnings. iCUE's widget documentation: https://d
 | `vendor\icuewidget-cli\` | Corsair's widget packer (Apache-2.0), only used by `build-widgets.js` |
 | `runtime\node.exe` | Node.js, only used to run `build-widgets.js` |
 | `data\` | Created by the helper: `discord-home.txt`, `members-hidden.txt` |
-| `LICENSE` | MIT licence |
+| `LICENSE` | Unlicense (public domain) |
 
 ## Licence and credits
 
-- Edge Discord Dock: **MIT licence** (see `LICENSE`). Use it, share it and change it freely.
+- Edge Discord Dock: **public domain** (Unlicense, see `LICENSE`). Do whatever you want with it.
 - Corsair iCUE Widget CLI (`vendor\icuewidget-cli`): Apache-2.0, © Corsair. Licence in that folder.
 - Node.js (`runtime\`): MIT, © OpenJS Foundation and contributors. Licence in that folder.
 - Not affiliated with Discord Inc., Corsair or Elgato.

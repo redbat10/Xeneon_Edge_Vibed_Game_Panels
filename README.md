@@ -11,7 +11,7 @@ and any other small touchscreen. Use it **instead of iCUE**, or **inside iCUE** 
 > line by line. That's why everything is plain, readable source with no compiled or hidden parts, so you (or an AI
 > you trust) can check it yourself. See [Read the code yourself](#read-the-code-yourself).
 
-Free, MIT licence, no accounts, no ads, no telemetry. Unofficial: not made by or affiliated with Corsair or
+Free and public domain (Unlicense: do whatever you want with it), no accounts, no ads, no telemetry. Unofficial: not made by or affiliated with Corsair or
 Cloud Imperium Games.
 
 ---
@@ -214,7 +214,7 @@ game panels. Our widgets are normal iCUE widgets that you import yourself and ca
 <details>
 <summary><b>Can I change it?</b></summary>
 
-Yes, that's the point of the MIT licence. Each project's README has a "change it yourself" section, and the
+Yes. Our code is public domain (Unlicense): copy it, change it, sell it, no credit needed. Each project's README has a "change it yourself" section, and the
 code is commented in plain language so an AI can work on it too.
 </details>
 
@@ -254,7 +254,7 @@ Quick checks anyone can do:
 ## Credits and licences
 
 - Made by **redbat10** with **Claude** (Anthropic's AI). Code written and committed by Claude.
-- Code: [MIT](LICENSE). Each project also has its own `LICENSE`, and third-party notices are in
+- Our code: public domain, [Unlicense](LICENSE) (no conditions). Each project also has its own `LICENSE`, and third-party notices are in
   [`edge-board/CREDITS.txt`](edge-board/CREDITS.txt) and [`sc-edge-mfd/NOTICE.md`](sc-edge-mfd/NOTICE.md).
 - `vendor/icuewidget-cli`: Corsair's iCUE widget packer, Apache-2.0.
 - Star Citizen®, Roberts Space Industries® and Cloud Imperium® are trademarks of Cloud Imperium Rights LLC. Game art

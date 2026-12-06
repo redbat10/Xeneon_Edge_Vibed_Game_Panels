@@ -75,7 +75,7 @@ function StopBoard {
 }
 
 Write-Host 'EDGE BOARD - INSTALL' -ForegroundColor Cyan
-Write-Host "Version $version. Free fan tool (MIT licence), not affiliated with Corsair, Elgato, Discord or any game maker."
+Write-Host "Version $version. Free fan tool (public domain), not affiliated with Corsair, Elgato, Discord or any game maker."
 Write-Host "Install folder: $InstallDir"
 Write-Host 'No admin rights needed. Everything goes in your own user profile and UNINSTALL removes it all.'
 $browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
