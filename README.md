@@ -59,6 +59,12 @@ Your own board vs. iCUE, in short:
 **Edge Board** (2560 × 720). Every tile and button can be switched off.
 ![Edge Board](docs/images/board.png)
 
+**Discord docked**: tap **Dock** and your real Discord moves onto a third of the Edge (read and type, voice
+controls), and the board makes room. Tap again and it goes back where it was. Works next to game panels too.
+![Edge Board with Discord docked](docs/images/board-discord.png)
+![Star Citizen panel with Discord docked](docs/images/sc-discord.png)
+<sub>The Discord part of these two pictures is a mock-up with made-up names (we don't publish anyone's real Discord). On your PC it's your own Discord window.</sub>
+
 **It fits any screen size**, here 1280 × 400:
 ![Edge Board at 1280 x 400](docs/images/board-1280x400.png)
 
