@@ -1,0 +1,229 @@
+<ActionMaps version="1" optionsVersion="2" rebindVersion="2" profileName="SC_Edge_MFD">
+ <CustomisationUIHeader label="SC_Edge_MFD" description="Keyboard binds used by the SC Edge MFD panel (spare keys only)" image="">
+  <devices>
+   <keyboard instance="1"/>
+   <mouse instance="1"/>
+  </devices>
+ </CustomisationUIHeader>
+ <modifiers />
+ <actionmap name="seat_general">
+  <action name="v_set_flight_mode">
+   <rebind input="kb1_ralt+rshift+f5"/>
+  </action>
+  <action name="v_set_guns_mode">
+   <rebind input="kb1_ralt+rshift+np_period"/>
+  </action>
+  <action name="v_set_mining_mode">
+   <rebind input="kb1_ralt+rshift+f3"/>
+  </action>
+  <action name="v_set_missile_mode">
+   <rebind input="kb1_ralt+rshift+f1"/>
+  </action>
+  <action name="v_set_salvage_mode">
+   <rebind input="kb1_ralt+rshift+f6"/>
+  </action>
+  <action name="v_set_scan_mode">
+   <rebind input="kb1_ralt+rshift+f4"/>
+  </action>
+ </actionmap>
+ <actionmap name="spaceship_general">
+  <action name="v_close_all_doors">
+   <rebind input="kb1_ralt+rshift+np_8"/>
+  </action>
+  <action name="v_cooler_throttle_down">
+   <rebind input="kb1_rctrl+rshift+np_1"/>
+  </action>
+  <action name="v_cooler_throttle_up">
+   <rebind input="kb1_rctrl+rshift+np_0"/>
+  </action>
+  <action name="v_lock_all_doors">
+   <rebind input="kb1_ralt+rshift+np_9"/>
+  </action>
+  <action name="v_open_all_doors">
+   <rebind input="kb1_ralt+rshift+np_7"/>
+  </action>
+  <action name="v_unlock_all_doors">
+   <rebind input="kb1_ralt+rshift+np_add"/>
+  </action>
+ </actionmap>
+ <actionmap name="vehicle_mfd">
+  <action name="v_mfd_quick_action_repair_all">
+   <rebind input="kb1_rctrl+rshift+f12"/>
+  </action>
+  <action name="v_mfd_select_view_diagnostics_short">
+   <rebind input="kb1_rctrl+rshift+f9"/>
+  </action>
+  <action name="v_mfd_select_view_resource_network_short">
+   <rebind input="kb1_rctrl+rshift+f10"/>
+  </action>
+  <action name="v_mfd_select_view_self_status_short">
+   <rebind input="kb1_rctrl+rshift+f11"/>
+  </action>
+ </actionmap>
+ <actionmap name="spaceship_movement">
+  <action name="v_flight_advanced_hud_toggle">
+   <rebind input="kb1_rctrl+rshift+f8"/>
+  </action>
+  <action name="v_ifcs_gravity_compensation_toggle">
+   <rebind input="kb1_ralt+rshift+np_multiply"/>
+  </action>
+  <action name="v_ifcs_proximity_assist_toggle">
+   <rebind input="kb1_ralt+rshift+np_6"/>
+  </action>
+  <action name="v_ifcs_speed_limiter_toggle">
+   <rebind input="kb1_ralt+rshift+np_subtract"/>
+  </action>
+  <action name="v_ifcs_toggle_esp">
+   <rebind input="kb1_ralt+rshift+np_4"/>
+  </action>
+  <action name="v_ifcs_toggle_gforce_safety">
+   <rebind input="kb1_ralt+rshift+np_5"/>
+  </action>
+  <action name="v_ifcs_wind_compensation_toggle">
+   <rebind input="kb1_ralt+rshift+np_divide"/>
+  </action>
+  <action name="v_master_mode_set_nav">
+   <rebind input="kb1_ralt+rshift+np_2"/>
+  </action>
+  <action name="v_master_mode_set_scm">
+   <rebind input="kb1_ralt+rshift+np_3"/>
+  </action>
+ </actionmap>
+ <actionmap name="spaceship_salvage">
+  <action name="v_salvage_cycle_modifiers_focused">
+   <rebind input="kb1_ralt+rshift+f8"/>
+  </action>
+  <action name="v_salvage_toggle_fire_focused">
+   <rebind input="kb1_ralt+rshift+f7"/>
+  </action>
+ </actionmap>
+ <actionmap name="spaceship_weapons">
+  <action name="v_weapon_pip_combination_type_toggle">
+   <rebind input="kb1_ralt+rshift+f12"/>
+  </action>
+  <action name="v_weapon_pip_fade_toggle">
+   <rebind input="kb1_ralt+rshift+f10"/>
+  </action>
+  <action name="v_weapon_pip_prec_line_toggle">
+   <rebind input="kb1_ralt+rshift+f9"/>
+  </action>
+  <action name="v_weapon_pip_toggle_lead_lag">
+   <rebind input="kb1_ralt+rshift+f11"/>
+  </action>
+  <action name="v_weapon_staggered_fire_toggle">
+   <rebind input="kb1_ralt+rshift+f2"/>
+  </action>
+  <action name="v_weapon_ui_scale_toggle">
+   <rebind input="kb1_rctrl+rshift+f7"/>
+  </action>
+ </actionmap>
+ <actionmap name="player">
+  <action name="ship_recall">
+   <rebind input="kb1_rctrl+np_0"/>
+  </action>
+ </actionmap>
+ <actionmap name="player_emotes">
+  <action name="emote_agree">
+   <rebind input="kb1_rctrl+np_4"/>
+  </action>
+  <action name="emote_angry">
+   <rebind input="kb1_rctrl+np_divide"/>
+  </action>
+  <action name="emote_atease">
+   <rebind input="kb1_rctrl+np_period"/>
+  </action>
+  <action name="emote_attention">
+   <rebind input="kb1_rctrl+f1"/>
+  </action>
+  <action name="emote_blah">
+   <rebind input="kb1_rctrl+f2"/>
+  </action>
+  <action name="emote_bored">
+   <rebind input="kb1_rctrl+f3"/>
+  </action>
+  <action name="emote_bow">
+   <rebind input="kb1_rctrl+f4"/>
+  </action>
+  <action name="emote_burp">
+   <rebind input="kb1_rctrl+f5"/>
+  </action>
+  <action name="emote_cheer">
+   <rebind input="kb1_rctrl+np_8"/>
+  </action>
+  <action name="emote_chicken">
+   <rebind input="kb1_rctrl+f6"/>
+  </action>
+  <action name="emote_clap">
+   <rebind input="kb1_rctrl+np_add"/>
+  </action>
+  <action name="emote_come">
+   <rebind input="kb1_rctrl+np_6"/>
+  </action>
+  <action name="emote_cry">
+   <rebind input="kb1_rctrl+f7"/>
+  </action>
+  <action name="emote_dance">
+   <rebind input="kb1_rctrl+np_multiply"/>
+  </action>
+  <action name="emote_disagree">
+   <rebind input="kb1_rctrl+np_5"/>
+  </action>
+  <action name="emote_failure">
+   <rebind input="kb1_rctrl+f8"/>
+  </action>
+  <action name="emote_flex">
+   <rebind input="kb1_rctrl+f9"/>
+  </action>
+  <action name="emote_flirt">
+   <rebind input="kb1_rctrl+f10"/>
+  </action>
+  <action name="emote_gasp">
+   <rebind input="kb1_rctrl+f11"/>
+  </action>
+  <action name="emote_gloat">
+   <rebind input="kb1_rctrl+f12"/>
+  </action>
+  <action name="emote_greet">
+   <rebind input="kb1_rctrl+insert"/>
+  </action>
+  <action name="emote_laugh">
+   <rebind input="kb1_rctrl+np_9"/>
+  </action>
+  <action name="emote_launch">
+   <rebind input="kb1_rctrl+home"/>
+  </action>
+  <action name="emote_point">
+   <rebind input="kb1_rctrl+np_3"/>
+  </action>
+  <action name="emote_rude">
+   <rebind input="kb1_rctrl+pgup"/>
+  </action>
+  <action name="emote_salute">
+   <rebind input="kb1_rctrl+np_2"/>
+  </action>
+  <action name="emote_sit">
+   <rebind input="kb1_rctrl+np_subtract"/>
+  </action>
+  <action name="emote_sleep">
+   <rebind input="kb1_rctrl+delete"/>
+  </action>
+  <action name="emote_smell">
+   <rebind input="kb1_rctrl+end"/>
+  </action>
+  <action name="emote_taunt">
+   <rebind input="kb1_rctrl+pgdn"/>
+  </action>
+  <action name="emote_threaten">
+   <rebind input="kb1_ralt+rshift+np_0"/>
+  </action>
+  <action name="emote_wait">
+   <rebind input="kb1_rctrl+np_7"/>
+  </action>
+  <action name="emote_wave">
+   <rebind input="kb1_rctrl+np_1"/>
+  </action>
+  <action name="emote_whistle">
+   <rebind input="kb1_ralt+rshift+np_1"/>
+  </action>
+ </actionmap>
+</ActionMaps>

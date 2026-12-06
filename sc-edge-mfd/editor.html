@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SC Edge MFD - Customizer</title>
+<style>
+  :root { --bg: #05090d; --panel: #0a1219; --line: #16303f; --dim: #5d7b8b; --txt: #b8d4e0; --hi: #e9f6ff; --acc: #35c4ff; --acc2: #ffb347; --ok: #4be38a; --warn: #ffc83d; --bad: #ff4d4d; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt); font: 500 14px/1.3 Bahnschrift, 'Segoe UI', system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: 52px 1fr; }
+  button, input, select, textarea { font: inherit; color: var(--txt); background: #0b1720; border: 1px solid var(--line); border-radius: 5px; }
+  button { padding: 6px 12px; cursor: pointer; } button:hover { border-color: var(--acc); color: var(--hi); }
+  button.pri { border-color: var(--ok); color: var(--ok); } button.warn { border-color: #6b5a1a; color: var(--warn); } button.danger { border-color: #5a1a1a; color: var(--bad); }
+  button:disabled { opacity: .4; cursor: default; }
+  input[type=text], input[type=number], select, textarea { padding: 5px 7px; width: 100%; }
+  input[type=color] { width: 44px; height: 28px; padding: 0 2px; }
+  label { display: flex; align-items: center; gap: 8px; margin: 5px 0; } label.col { flex-direction: column; align-items: stretch; gap: 3px; }
+  h3 { margin: 12px 0 6px; font-size: 12px; letter-spacing: .2em; color: var(--dim); font-weight: 600; }
+  .small { font-size: 12px; color: var(--dim); }
+  #top { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: #071018; }
+  #top .title { color: var(--acc); letter-spacing: .2em; font-weight: 700; margin-right: 10px; }
+  #status { margin-left: auto; font-size: 13px; color: var(--dim); }
+  #status.dirty { color: var(--warn); } #status.ok { color: var(--ok); } #status.err { color: var(--bad); }
+  #wrap { display: grid; grid-template-columns: 230px 1fr 380px; min-height: 0; }
+  #pages { border-right: 1px solid var(--line); padding: 10px; overflow: auto; }
+  .pg { display: flex; align-items: center; gap: 6px; padding: 6px; border: 1px solid transparent; border-radius: 5px; cursor: pointer; }
+  .pg.on { border-color: var(--acc); background: #0b1c27; } .pg .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pg.hid .nm { opacity: .45; text-decoration: line-through; }
+  .pg button { padding: 1px 6px; font-size: 12px; }
+  .pg svg { width: 20px; height: 20px; color: var(--acc); flex: none; }
+  .views { display: flex; gap: 4px; margin: 4px 0 8px 26px; flex-wrap: wrap; } .views button { font-size: 12px; padding: 2px 7px; } .views button.on { border-color: var(--acc); color: var(--acc); }
+  #center { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px; gap: 8px; }
+  #tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: flex-start; justify-content: center; }
+  #canvas { position: relative; background: #070d12; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; }
+  #canvas .gl { position: absolute; inset: 0; pointer-events: none; }
+  .tile { position: absolute; border: 1px solid var(--line); border-radius: 5px; background: linear-gradient(180deg, #0d1b25, #08121a); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4%; overflow: hidden; cursor: grab; container-type: size; color: var(--txt); }
+  .tile svg { width: clamp(10px, min(40cqh, 32cqw), 60px); height: clamp(10px, min(40cqh, 32cqw), 60px); color: var(--acc); flex: none; }
+  .tile .l { font-size: clamp(8px, min(15cqh, 11cqw), 18px); text-align: center; padding: 0 3px; line-height: 1.1; }
+  .tile.row { flex-direction: row; justify-content: flex-start; padding: 0 8px; gap: 8px; } .tile.row svg { width: clamp(10px, 60cqh, 24px); height: clamp(10px, 60cqh, 24px); } .tile.row .l { font-size: clamp(8px, 42cqh, 14px); text-align: left; }
+  .tile.label { background: none; border-style: dashed; border-color: #12303f; align-items: flex-start; justify-content: flex-end; padding: 0 4px; color: var(--dim); font-size: 11px; letter-spacing: .2em; }
+  .tile.folder { border-color: var(--acc); } .tile.widget { border-style: dotted; color: var(--dim); font-size: 12px; }
+  .tile.status { border-style: dashed; } .tile.nokey { border-color: #6b5a1a; }
+  .tile.sel { outline: 2px solid var(--acc2); outline-offset: 1px; z-index: 5; } .tile.clash { box-shadow: inset 0 0 0 2px var(--bad); }
+  .tile .badge { position: absolute; top: 2px; left: 4px; font-size: 8px; color: var(--acc2); letter-spacing: .08em; }
+  .tile .rz { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--acc2) 50%); opacity: .8; }
+  #right { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+  #tabs button { font-size: 12px; padding: 4px 8px; } #tabs button.on { border-color: var(--acc); color: var(--acc); }
+  #insp { flex: 1; overflow: auto; padding: 8px 12px 30px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .alist { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; margin-top: 4px; }
+  .arow { padding: 5px 7px; border-bottom: 1px solid #0f2230; cursor: pointer; } .arow:hover { background: #0c1d28; } .arow.on { background: #10283a; }
+  .arow b { color: var(--hi); font-weight: 500; } .arow .k { float: right; font-size: 11px; color: var(--ok); } .arow .k.none { color: var(--warn); }
+  .ipick { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; max-height: 260px; overflow: auto; margin-top: 4px; }
+  .ipick div { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--acc); }
+  .ipick div:hover { border-color: var(--acc2); } .ipick svg { width: 70%; height: 70%; }
+  .curicon { display: flex; align-items: center; gap: 8px; } .curicon span { width: 34px; height: 34px; display: inline-flex; color: var(--acc); border: 1px solid var(--line); border-radius: 4px; align-items: center; justify-content: center; } .curicon svg { width: 26px; height: 26px; }
+  .items .it { display: flex; gap: 4px; align-items: center; padding: 3px 0; } .items .it span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; } .items .it span:hover { color: var(--hi); }
+  .items .it button { padding: 1px 6px; font-size: 12px; }
+  .theme { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px solid #0f2230; }
+  .preset button { font-size: 12px; padding: 4px 8px; margin: 2px; }
+  .edgebar { position: relative; height: 34px; border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; background: #070d12; }
+  .edgebar div { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; }
+  .edgebar .mfd { background: #0e2a3a; color: var(--acc); } .edgebar .dsc { background: #1d1f3d; color: #a6a9ff; } .edgebar .icue { background: #111; color: var(--dim); }
+  .msg { padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; margin: 6px 0; font-size: 13px; } .msg.warn { border-color: #6b5a1a; color: var(--warn); } .msg.ok { border-color: #1a5a3a; color: var(--ok); }
+  #modal { position: fixed; inset: 0; background: rgba(2,5,8,.85); display: none; align-items: center; justify-content: center; z-index: 50; }
+  #modal.show { display: flex; } #modal .box { width: 640px; max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--acc); border-radius: 8px; padding: 16px; }
+  code { color: var(--acc2); }
+</style>
+</head>
+<body>
+<div id="top">
+  <span class="title">SC EDGE MFD · CUSTOMIZER</span>
+  <button class="pri" id="bSave" title="Save; the Edge updates straight away">Save</button>
+  <button id="bUndo" title="Throw away unsaved changes">Undo changes</button>
+  <button class="danger" id="bReset" title="Go back to the original layout (a backup is kept)">Reset to defaults</button>
+  <span style="width:14px"></span>
+  <button id="bKeys" title="Give every button without a key a spare keyboard key (game must be closed)">Set up keys</button>
+  <button id="bExportKeys" title="Save your keyboard binds as a Star Citizen control profile">Export keybinds</button>
+  <button id="bIcue" title="Make an .icuewidget file to import into iCUE">Export iCUE widget</button>
+  <span id="status">Loading…</span>
+</div>
+<div id="wrap">
+  <div id="pages"></div>
+  <div id="center">
+    <div id="tools">
+      <button id="aBtn">+ Button</button><button id="aLabel">+ Title</button><button id="aFolder">+ Folder</button><button id="aNote">+ Note</button><button id="aLive" title="Live warnings and weapons box">+ Live status box</button>
+      <span style="width:10px"></span><button id="aDup">Duplicate</button><button id="aDel" class="danger">Delete</button>
+      <span class="small" style="margin-left:auto">Drag tiles to move · drag the corner to resize · preview colours:</span>
+      <select id="prevTheme" style="width:130px"></select>
+    </div>
+    <div id="stage"><div id="canvas"></div></div>
+    <div class="small" id="hint">Tip: click an empty spot, then “+ Button” to add one there. Yellow border = no key yet (use Set up keys with the game closed). Red outline = tiles overlap.</div>
+  </div>
+  <div id="right">
+    <div id="tabs"></div>
+    <div id="insp"></div>
+  </div>
+</div>
+<div id="modal"><div class="box" id="mbox"></div></div>
+<script src="/shared.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+let META = null, C = null, SAVED = '', ACTIONS = [], ACT = {}, page = null, view = 'config', sel = null, sub = null, tab = 'tile', cursorCell = { x: 0, y: 0 };
+let GRID = { cols: 24, rows: 16 };
+const H = (u, o = {}) => fetch(u, { ...o, headers: { 'x-mfd': '1', 'content-type': 'application/json', ...(o.headers || {}) } }).then(r => r.json());
+
+// ---------- load ----------
+async function load() {
+  const [m, icons] = await Promise.all([fetch('/api/custom').then(r => r.json()), fetch('/icons.json').then(r => r.json())]);
+  SVGI = icons; resolveAliases();
+  META = m; GRID = m.grid; C = strip(m.custom); SAVED = JSON.stringify(C);
+  page = (C.pages.find(p => !p.hidden) || C.pages[0]).id;
+  $('prevTheme').innerHTML = Object.keys(THEMES).map(k => `<option value="${k}">${k === 'DEFAULT' ? 'Default (on foot)' : (THEMES[k].name || k)}</option>`).join('');
+  renderAll(); setStatus();
+  fetch('/api/actions').then(r => r.json()).then(a => { ACTIONS = a; ACT = Object.fromEntries(a.map(x => [x.a, x])); renderCanvas(); renderInsp(); });
+}
+// keep only what is saved (drop route/kb added by the service)
+function strip(c) {
+  const t = x => { const o = { ...x }; delete o.route; delete o.kb; if (o.items) o.items = o.items.map(t); return o; };
+  const out = clone(c); delete out.grid;
+  for (const p of out.pages) { if (p.kind === 'ship') for (const v of Object.values(p.views)) v.tiles = v.tiles.map(t); else p.tiles = p.tiles.map(t); }
+  return out;
+}
+const dirty = () => JSON.stringify(C) !== SAVED;
+function setStatus(msg, cls) { const s = $('status'); if (msg) { s.textContent = msg; s.className = cls || ''; return; } s.textContent = dirty() ? 'Unsaved changes' : 'All changes saved'; s.className = dirty() ? 'dirty' : 'ok'; }
+window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+function changed() { setStatus(); }
+
+// ---------- helpers ----------
+const P_ = () => C.pages.find(p => p.id === page) || C.pages[0];
+function tilesOf(p = P_()) { if (p.kind === 'ship') { if (view === 'status') return null; return p.views[view].tiles; } return p.tiles; }
+function curTile() { const ts = tilesOf(); return ts && sel !== null ? ts[sel] : null; }
+function themeVars(k) { const t = THEMES[k] || THEMES.DEFAULT, o = (C.themes || {})[k] || {}; const acc = o.acc || t.acc, acc2 = o.acc2 || t.acc2;
+  const r = document.documentElement.style; r.setProperty('--acc', acc); r.setProperty('--acc2', acc2); }
+function iconSvg(n) { return n ? icon(n) : ''; }
+function allIconNames() { return [...new Set([...Object.keys(ICON || {}), ...Object.keys(ALIAS_SRC || {}), ...Object.keys(SVGI)])].filter(n => !/^raw|^brand-glsn|^brand-uee/.test(n)).sort(); }
+
+// ---------- pages list ----------
+function renderPages() {
+  $('pages').innerHTML = `<h3 style="margin-top:0">PAGES</h3>` + C.pages.map((p, i) => `
+    <div class="pg ${p.id === page ? 'on' : ''} ${p.hidden ? 'hid' : ''}" data-i="${i}">${iconSvg(p.icon)}<span class="nm">${esc(p.label)}</span>
+      <button data-up="${i}" title="Move up">▲</button><button data-dn="${i}" title="Move down">▼</button></div>
+    ${p.id === page && p.kind === 'ship' ? `<div class="views">${['config', 'status', 'diag', 'power'].map(v => `<button class="${v === view ? 'on' : ''}" data-v="${v}">${{ config: 'Config', status: 'Status', diag: 'Diagnostics', power: 'Power' }[v]}</button>`).join('')}</div>` : ''}`).join('')
+    + `<button id="addPage" style="margin-top:10px;width:100%">+ New page</button>
+       <p class="small">Pages with a line through them are hidden. Click a page to edit it; its name, icon and visibility are on the <b>Page</b> tab.</p>`;
+  $('pages').querySelectorAll('.pg').forEach(el => el.addEventListener('click', e => { if (e.target.tagName === 'BUTTON') return; page = C.pages[+el.dataset.i].id; sel = null; sub = null; if (tab === 'tile') tab = 'page'; renderAll(); }));
+  $('pages').querySelectorAll('[data-up],[data-dn]').forEach(b => b.addEventListener('click', () => { const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up !== undefined ? i - 1 : i + 1;
+    if (j < 0 || j >= C.pages.length) return; [C.pages[i], C.pages[j]] = [C.pages[j], C.pages[i]]; changed(); renderPages(); }));
+  $('pages').querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => { view = b.dataset.v; sel = null; sub = null; renderAll(); }));
+  $('addPage').addEventListener('click', () => { let id = 'page' + (C.pages.length + 1); while (C.pages.some(p => p.id === id)) id += 'b';
+    C.pages.push({ id, label: 'NEW PAGE', icon: 'flight', hidden: false, kind: 'grid', tiles: [{ t: 'label', x: 0, y: 0, w: 24, h: 1, label: 'NEW GROUP' }] });
+    page = id; sel = null; tab = 'page'; changed(); renderAll(); });
+}
+
+// ---------- canvas (the page's button area, to scale) ----------
+let geo = { cw: 40, ch: 34, W: 960, Hh: 544 };
+function panelGridSize() {   // the button area on the Edge in pixels, from the display settings
+  const d = C.display, W = d.mode === 'icue' ? 2536 : d.width, rail = d.rail === false ? 0 : Math.min(d.railWidth, W * .1), side = d.sidePanel === false ? 0 : Math.min(d.sideWidth, W * .32);
+  const shipTabs = P_().kind === 'ship' ? 52 : 0;
+  return { w: Math.max(200, W - rail - side - 20), h: 720 - 44 - shipTabs - 10 };
+}
+function renderCanvas() {
+  const cv = $('canvas'), ts = tilesOf();
+  themeVars($('prevTheme').value || 'DEFAULT');
+  if (!ts) { cv.style.width = '600px'; cv.style.height = '200px'; cv.innerHTML = `<div class="msg" style="margin:20px">The STATUS view (ship pictures and shields) is drawn by the panel itself and has no buttons to arrange. Its on/off switch is on the <b>Options</b> tab.</div>`; return; }
+  const box = $('stage').getBoundingClientRect(), real = panelGridSize();
+  const scale = Math.min((box.width - 4) / real.w, (box.height - 4) / real.h, 1.2);
+  geo = { W: real.w * scale, Hh: real.h * scale }; geo.cw = geo.W / GRID.cols; geo.ch = geo.Hh / GRID.rows;
+  cv.style.width = geo.W + 'px'; cv.style.height = geo.Hh + 'px';
+  let lines = `<svg class="gl" width="${geo.W}" height="${geo.Hh}">`;
+  for (let x = 1; x < GRID.cols; x++) lines += `<line x1="${x * geo.cw}" y1="0" x2="${x * geo.cw}" y2="${geo.Hh}" stroke="#0f2230" stroke-width="${x % 4 ? 1 : 1.6}"/>`;
+  for (let y = 1; y < GRID.rows; y++) lines += `<line x1="0" y1="${y * geo.ch}" x2="${geo.W}" y2="${y * geo.ch}" stroke="#0f2230" stroke-width="${y % 4 ? 1 : 1.6}"/>`;
+  lines += `<rect x="${cursorCell.x * geo.cw}" y="${cursorCell.y * geo.ch}" width="${geo.cw}" height="${geo.ch}" fill="none" stroke="#ffb34755"/></svg>`;
+  const clash = overlaps(ts);
+  cv.innerHTML = lines + ts.map((t, i) => tileView(t, i, clash.has(i))).join('');
+  cv.querySelectorAll('.tile').forEach(el => wireTile(el));
+}
+function overlaps(ts) { const s = new Set(); for (let i = 0; i < ts.length; i++) for (let j = i + 1; j < ts.length; j++) { const a = ts[i], b = ts[j];
+  if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) { s.add(i); s.add(j); } } return s; }
+function tileView(t, i, clash) {
+  const st = `left:${t.x * geo.cw + 2}px;top:${t.y * geo.ch + 2}px;width:${t.w * geo.cw - 4}px;height:${t.h * geo.ch - 4}px`;
+  const cls = ['tile', t.t === 'label' ? 'label' : t.t === 'folder' ? 'folder' : t.t === 'widget' ? 'widget' : '', t.style === 'row' ? 'row' : '', i === sel ? 'sel' : '', clash ? 'clash' : '',
+    t.t === 'btn' && !t.a ? 'status' : '', t.t === 'btn' && t.a && ACT[t.a] && !ACT[t.a].kb ? 'nokey' : ''].join(' ');
+  let inner = '';
+  if (t.t === 'btn') inner = `${t.a ? '' : '<span class="badge">STATUS</span>'}${iconSvg(t.icon)}<span class="l">${esc(t.label)}</span>`;
+  else if (t.t === 'label') inner = esc(t.label);
+  else if (t.t === 'folder') inner = `${iconSvg(t.icon || 'folder')}<span class="l">${esc(t.label)} ▸ (${(t.items || []).length})</span>`;
+  else if (t.widget === 'diaglive') inner = 'Live warnings + weapons'; else inner = esc(t.text || 'Note');
+  return `<div class="${cls}" data-i="${i}" style="${st}">${inner}<i class="rz"></i></div>`;
+}
+function wireTile(el) {
+  const i = +el.dataset.i;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); const ts = tilesOf(), t = ts[i];
+    if (sel !== i) { sel = i; sub = null; tab = 'tile'; renderTabs(); renderInsp(); }
+    const resize = e.target.classList.contains('rz'), sx = e.clientX, sy = e.clientY, o = { x: t.x, y: t.y, w: t.w, h: t.h };
+    try { el.setPointerCapture(e.pointerId); } catch { } el.style.cursor = 'grabbing';
+    const mv = ev => {
+      const dx = Math.round((ev.clientX - sx) / geo.cw), dy = Math.round((ev.clientY - sy) / geo.ch);
+      if (resize) { t.w = Math.max(1, Math.min(GRID.cols - t.x, o.w + dx)); t.h = Math.max(1, Math.min(GRID.rows - t.y, o.h + dy)); }
+      else { t.x = Math.max(0, Math.min(GRID.cols - t.w, o.x + dx)); t.y = Math.max(0, Math.min(GRID.rows - t.h, o.y + dy)); }
+      el.style.left = (t.x * geo.cw + 2) + 'px'; el.style.top = (t.y * geo.ch + 2) + 'px'; el.style.width = (t.w * geo.cw - 4) + 'px'; el.style.height = (t.h * geo.ch - 4) + 'px';
+    };
+    const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); if (o.x !== t.x || o.y !== t.y || o.w !== t.w || o.h !== t.h) changed(); renderCanvas(); renderInsp(); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+  });
+}
+$('canvas').addEventListener('pointerdown', e => { if (e.target.closest('.tile')) return; const r = $('canvas').getBoundingClientRect();
+  cursorCell = { x: Math.max(0, Math.min(GRID.cols - 1, Math.floor((e.clientX - r.left) / geo.cw))), y: Math.max(0, Math.min(GRID.rows - 1, Math.floor((e.clientY - r.top) / geo.ch))) };
+  sel = null; sub = null; renderCanvas(); renderInsp(); });
+window.addEventListener('resize', () => renderCanvas());
+$('prevTheme').addEventListener('change', () => renderCanvas());
+
+// ---------- add / duplicate / delete ----------
+function addTile(t) { const ts = tilesOf(); if (!ts) return alert('Pick the Config, Diagnostics or Power view first.');
+  t.x = Math.min(cursorCell.x, GRID.cols - t.w); t.y = Math.min(cursorCell.y, GRID.rows - t.h); ts.push(t); sel = ts.length - 1; sub = null; tab = 'tile'; changed(); renderAll(); }
+$('aBtn').onclick = () => addTile({ t: 'btn', w: 3, h: 4, label: 'New button', icon: 'ping' });
+$('aLabel').onclick = () => addTile({ t: 'label', w: 8, h: 1, label: 'TITLE' });
+$('aFolder').onclick = () => addTile({ t: 'folder', w: 3, h: 4, label: 'Folder', icon: 'folder', items: [] });
+$('aNote').onclick = () => addTile({ t: 'widget', widget: 'note', w: 12, h: 1, text: 'Note text' });
+$('aLive').onclick = () => addTile({ t: 'widget', widget: 'diaglive', w: 6, h: 8 });
+$('aDup').onclick = () => { const t = curTile(); if (!t) return; const c = clone(t); c.x = Math.min(GRID.cols - c.w, t.x + 1); c.y = Math.min(GRID.rows - c.h, t.y + 1); tilesOf().push(c); sel = tilesOf().length - 1; changed(); renderAll(); };
+$('aDel').onclick = () => { const ts = tilesOf(); if (!ts || sel === null) return; ts.splice(sel, 1); sel = null; sub = null; changed(); renderAll(); };
+document.addEventListener('keydown', e => { if (e.target.closest('input,textarea,select')) return; if ((e.key === 'Delete' || e.key === 'Backspace') && sel !== null) $('aDel').onclick();
+  if (e.ctrlKey && e.key === 's') { e.preventDefault(); save(); } });
+
+// ---------- right side: tabs ----------
+const TABS = [['tile', 'Tile'], ['page', 'Page'], ['display', 'Display'], ['options', 'Options'], ['auto', 'Auto pages'], ['side', 'Side panel'], ['colors', 'Colours'], ['about', 'Help']];
+function renderTabs() { $('tabs').innerHTML = TABS.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.t; renderTabs(); renderInsp(); }); }
+function renderAll() { renderPages(); renderTabs(); renderCanvas(); renderInsp(); }
+function renderInsp() {
+  const f = { tile: inspTile, page: inspPage, display: inspDisplay, options: inspOptions, auto: inspAuto, side: inspSide, colors: inspColors, about: inspAbout }[tab];
+  $('insp').innerHTML = ''; f($('insp'));
+}
+// small form builders
+function field(root, label, html, cls = 'col') { const l = document.createElement('label'); l.className = cls; l.innerHTML = `<span class="small">${label}</span>${html}`; root.appendChild(l); return l; }
+function check(root, label, val, on) { const l = document.createElement('label'); l.innerHTML = `<input type="checkbox" ${val ? 'checked' : ''}> ${label}`; l.querySelector('input').onchange = e => { on(e.target.checked); changed(); }; root.appendChild(l); return l; }
+function text(root, label, val, on, max = 40) { const l = field(root, label, `<input type="text" maxlength="${max}" value="${esc(val)}">`); l.querySelector('input').oninput = e => { on(e.target.value); changed(); renderCanvas(); }; return l; }
+function head(root, t) { const h = document.createElement('h3'); h.textContent = t; root.appendChild(h); }
+function para(root, html, cls = 'small') { const p = document.createElement('div'); p.className = cls; p.innerHTML = html; root.appendChild(p); return p; }
+
+// ---------- Tile tab ----------
+function inspTile(root) {
+  const t = curTile();
+  if (!t) { para(root, tilesOf() ? 'Click a tile to edit it, or click an empty spot and use the + buttons above.' : 'This view has no tiles.'); return; }
+  if (t.t === 'folder' && sub !== null && t.items[sub]) { const b = t.items[sub];
+    const back = document.createElement('button'); back.textContent = '◀ Back to folder'; back.onclick = () => { sub = null; renderInsp(); }; root.appendChild(back);
+    head(root, 'BUTTON IN FOLDER'); buttonFields(root, b); return; }
+  head(root, { btn: 'BUTTON', label: 'TITLE', folder: 'FOLDER', widget: t.widget === 'note' ? 'NOTE' : 'LIVE STATUS BOX' }[t.t]);
+  if (t.t === 'btn') buttonFields(root, t);
+  if (t.t === 'label') { text(root, 'Text', t.label, v => t.label = v);
+    const lits = [...new Set(Object.values(META.catalog).map(b => b.lit).filter(Boolean)), 'pwrWpn', 'pwrEng', 'pwrShd', 'pwr'].sort();
+    const l = field(root, 'Light a dot when…', `<select><option value="">(no light)</option>${lits.map(x => `<option ${x === t.lit ? 'selected' : ''}>${x}</option>`).join('')}</select>`);
+    l.querySelector('select').onchange = e => { if (e.target.value) t.lit = e.target.value; else delete t.lit; changed(); }; }
+  if (t.t === 'folder') { text(root, 'Folder name', t.label, v => t.label = v); iconField(root, t);
+    head(root, 'BUTTONS IN THIS FOLDER');
+    const box = document.createElement('div'); box.className = 'items';
+    box.innerHTML = (t.items || []).map((b, j) => `<div class="it"><span data-j="${j}">${esc(b.label || '(no label)')} <span class="small">${esc(b.a || 'status')}</span></span><button data-u="${j}">▲</button><button data-d="${j}">▼</button><button data-x="${j}" class="danger">✕</button></div>`).join('') || '<div class="small">Empty</div>';
+    root.appendChild(box);
+    box.querySelectorAll('[data-j]').forEach(s => s.onclick = () => { sub = +s.dataset.j; renderInsp(); });
+    box.querySelectorAll('[data-u],[data-d]').forEach(b => b.onclick = () => { const j = +(b.dataset.u ?? b.dataset.d), k = b.dataset.u !== undefined ? j - 1 : j + 1; if (k < 0 || k >= t.items.length) return; [t.items[j], t.items[k]] = [t.items[k], t.items[j]]; changed(); renderInsp(); });
+    box.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { t.items.splice(+b.dataset.x, 1); changed(); renderInsp(); renderCanvas(); });
+    const add = document.createElement('button'); add.textContent = '+ Add button to folder'; add.style.marginTop = '6px';
+    add.onclick = () => { t.items.push({ t: 'btn', label: 'New button', icon: 'ping' }); sub = t.items.length - 1; changed(); renderInsp(); renderCanvas(); }; root.appendChild(add); }
+  if (t.t === 'widget' && t.widget === 'note') { const l = field(root, 'Note text', `<textarea rows="3" maxlength="200">${esc(t.text || '')}</textarea>`); l.querySelector('textarea').oninput = e => { t.text = e.target.value; changed(); renderCanvas(); }; }
+  if (t.t === 'widget' && t.widget === 'diaglive') para(root, 'Shows the ship\'s warning lights and each gun\'s ready light (live, from the game).');
+  head(root, 'POSITION AND SIZE (grid squares)');
+  const g = document.createElement('div'); g.className = 'grid4';
+  g.innerHTML = ['x', 'y', 'w', 'h'].map(k => `<label class="col"><span class="small">${{ x: 'Across', y: 'Down', w: 'Width', h: 'Height' }[k]}</span><input type="number" data-k="${k}" value="${t[k]}" min="${k === 'w' || k === 'h' ? 1 : 0}"></label>`).join('');
+  g.querySelectorAll('input').forEach(inp => inp.oninput = () => { const k = inp.dataset.k, v = Math.round(+inp.value || 0);
+    if (k === 'w') t.w = Math.max(1, Math.min(GRID.cols - t.x, v)); else if (k === 'h') t.h = Math.max(1, Math.min(GRID.rows - t.y, v));
+    else if (k === 'x') t.x = Math.max(0, Math.min(GRID.cols - t.w, v)); else t.y = Math.max(0, Math.min(GRID.rows - t.h, v)); changed(); renderCanvas(); });
+  root.appendChild(g);
+  para(root, `The grid is ${GRID.cols} squares across and ${GRID.rows} down.`);
+}
+function buttonFields(root, b) {
+  text(root, 'Label', b.label, v => b.label = v);
+  iconField(root, b);
+  // action picker
+  const cur = b.a ? (ACT[b.a] || { a: b.a, label: '', kb: '' }) : null;
+  head(root, 'WHAT IT DOES');
+  para(root, cur ? `<b style="color:var(--hi)">${esc(cur.label || cur.a)}</b><br><span class="small">${esc(cur.a)} · ${cur.kb ? 'key: ' + esc(cur.kb.toUpperCase()) : '<span style="color:var(--warn)">no key yet: press “Set up keys” with the game closed</span>'}</span>`
+    : '<b style="color:var(--warn)">Status only</b> <span class="small">(shows on/off, presses nothing)</span>', 'msg');
+  const l = field(root, 'Search game actions (name, word or key)', `<input type="text" placeholder="e.g. landing gear, quantum, emote, f7">`);
+  const list = document.createElement('div'); list.className = 'alist'; root.appendChild(list);
+  const draw = q => { q = q.trim().toLowerCase();
+    const hits = (q ? ACTIONS.filter(x => (x.label + ' ' + x.a + ' ' + x.map + ' ' + x.kb).toLowerCase().includes(q)) : ACTIONS.filter(x => x.label)).slice(0, 80);
+    list.innerHTML = `<div class="arow" data-a=""><b>(status only, presses nothing)</b></div>` + hits.map(x => `<div class="arow ${x.a === b.a ? 'on' : ''}" data-a="${esc(x.a)}"><span class="k ${x.kb ? '' : 'none'}">${x.kb ? esc(x.kb.toUpperCase()) : 'no key'}</span><b>${esc(x.label || x.a)}</b><br><span class="small">${esc(x.a)} · ${esc(x.map)}</span></div>`).join('')
+      + (ACTIONS.length ? '' : '<div class="small" style="padding:6px">Loading actions… (Star Citizen must be installed)</div>');
+    list.querySelectorAll('.arow').forEach(r => r.onclick = () => pickAction(b, r.dataset.a)); };
+  l.querySelector('input').oninput = e => draw(e.target.value); draw('');
+  head(root, 'STYLE AND PRESSING');
+  const st = field(root, 'Look', `<select><option value="">Tile (icon over label)</option><option value="row" ${b.style === 'row' ? 'selected' : ''}>Row (icon, label, switch)</option></select>`);
+  st.querySelector('select').onchange = e => { if (e.target.value) b.style = 'row'; else delete b.style; changed(); renderCanvas(); };
+  check(root, 'Hold to confirm (0.6 s) – for things you don\'t want to hit by accident', b.confirm, v => { if (v) b.confirm = true; else delete b.confirm; });
+  check(root, 'Holds the key while your finger is down', b.hold, v => { if (v) b.hold = true; else delete b.hold; });
+  const ms = field(root, 'Press length in milliseconds (blank = normal; 450 for “hold for max/min” actions)', `<input type="number" min="30" max="1500" value="${b.ms || ''}">`);
+  ms.querySelector('input').oninput = e => { const v = +e.target.value; if (v) b.ms = Math.max(30, Math.min(1500, v)); else delete b.ms; changed(); };
+  if (b.lit) para(root, `Lights up when: <code>${esc(b.lit)}</code>${b.on ? ' · changes icon/label with the game state' : ''}`);
+}
+function pickAction(b, a) {
+  const keepXY = { x: b.x, y: b.y, w: b.w, h: b.h, style: b.style };
+  for (const k of ['a', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm']) delete b[k];
+  if (a) { b.a = a; const d = META.catalog[a];
+    if (d) { Object.assign(b, clone(d)); } else { const x = ACT[a]; if (x && x.label && (!b.label || b.label === 'New button')) b.label = x.label.slice(0, 40); } }
+  Object.assign(b, Object.fromEntries(Object.entries(keepXY).filter(([, v]) => v !== undefined)));
+  changed(); renderInsp(); renderCanvas();
+}
+function iconField(root, b) {
+  const l = field(root, 'Icon', `<div class="curicon"><span>${iconSvg(b.icon)}</span><input type="text" placeholder="search icons (gear, shield, mining…)"></div>`);
+  const pick = document.createElement('div'); pick.className = 'ipick'; root.appendChild(pick);
+  const names = allIconNames();
+  const draw = q => { q = q.trim().toLowerCase(); const hits = names.filter(n => !q || n.toLowerCase().includes(q)).slice(0, 160);
+    pick.innerHTML = hits.map(n => `<div title="${esc(n)}" data-n="${esc(n)}">${icon(n)}</div>`).join('');
+    pick.querySelectorAll('div').forEach(d => d.onclick = () => { b.icon = d.dataset.n; changed(); renderCanvas(); l.querySelector('.curicon span').innerHTML = icon(b.icon); }); };
+  l.querySelector('input').oninput = e => draw(e.target.value); draw(b.icon ? String(b.icon).split(/[-_]/).pop() : '');
+}
+
+// ---------- Page tab ----------
+function inspPage(root) {
+  const p = P_(); head(root, 'THIS PAGE');
+  text(root, 'Tab name', p.label, v => { p.label = v.toUpperCase(); renderPages(); }, 20);
+  iconField(root, p);
+  check(root, 'Hide this page (keeps its layout)', p.hidden, v => { p.hidden = v; if (C.pages.every(x => x.hidden)) { p.hidden = false; alert('At least one page has to stay visible.'); } renderPages(); });
+  if (p.kind === 'ship') para(root, 'The SHIP page has four views (Config, Status, Diagnostics, Power); pick them under the page name on the left.');
+  head(root, 'MORE');
+  const d = document.createElement('button'); d.textContent = 'Copy this page'; d.onclick = () => { const c = clone(p); c.id = p.id + '_copy'; while (C.pages.some(x => x.id === c.id)) c.id += '2'; c.label = (p.label + ' 2').slice(0, 20); C.pages.splice(C.pages.indexOf(p) + 1, 0, c); page = c.id; changed(); renderAll(); }; root.appendChild(d);
+  const r = document.createElement('button'); r.className = 'warn'; r.style.marginLeft = '6px'; r.textContent = 'Reset this page to default';
+  r.onclick = () => { const def = META.defaults.pages.find(x => x.id === p.id); if (!def) return alert('This page is new, so it has no default.'); if (!confirm('Put this page back the way it came?')) return; C.pages[C.pages.indexOf(p)] = clone(def); sel = null; changed(); renderAll(); }; root.appendChild(r);
+  if (!META.defaults.pages.some(x => x.id === p.id)) { const x = document.createElement('button'); x.className = 'danger'; x.style.marginLeft = '6px'; x.textContent = 'Delete page';
+    x.onclick = () => { if (!confirm('Delete this page?')) return; C.pages.splice(C.pages.indexOf(p), 1); page = C.pages[0].id; changed(); renderAll(); }; root.appendChild(x); }
+}
+
+// ---------- Display tab ----------
+function inspDisplay(root) {
+  const d = C.display; head(root, 'WHERE THE PANEL SHOWS');
+  const m = field(root, 'Show it as', `<select><option value="window">A window on the Edge (works over iCUE widgets)</option><option value="icue" ${d.mode === 'icue' ? 'selected' : ''}>An iCUE widget (export it with “Export iCUE widget”)</option></select>`);
+  m.querySelector('select').onchange = e => { d.mode = e.target.value; changed(); renderInsp(); renderCanvas(); };
+  const icue = d.mode === 'icue';
+  if (icue) para(root, 'In iCUE you choose the widget size (from small up to the whole Edge) and drag it where you want. The panel fits itself to that size. Discord can still float on top of the iCUE widgets in the space you set below.', 'msg');
+  head(root, icue ? 'DISCORD SPACE ON THE EDGE (2560 × 720)' : 'SIZE ON THE EDGE (2560 × 720)');
+  const bar = document.createElement('div'); bar.className = 'edgebar'; root.appendChild(bar);
+  const drawBar = () => { const x = d.side === 'right' ? 2560 - d.width : 0, rest = 2560 - d.width;
+    bar.innerHTML = `<div class="${icue ? 'icue' : 'mfd'}" style="left:${x / 25.6}%;width:${d.width / 25.6}%">${icue ? 'iCUE widgets' : 'PANEL'} ${d.width}px</div>` + (rest ? `<div class="${d.discord ? 'dsc' : 'icue'}" style="left:${(d.side === 'right' ? 0 : d.width) / 25.6}%;width:${rest / 25.6}%">${d.discord ? 'DISCORD' : 'iCUE widgets'} ${rest}px</div>` : ''); };
+  drawBar();
+  const w = field(root, icue ? 'Space left for iCUE widgets (Discord gets the rest)' : 'Panel width', `<input type="range" min="640" max="2560" step="10" value="${d.width}"><span class="small"></span>`);
+  const sync = () => { w.querySelector('.small:last-child').textContent = d.width + ' px'; drawBar(); };
+  w.querySelector('input').oninput = e => { d.width = +e.target.value; sync(); changed(); renderCanvas(); }; sync();
+  const pr = document.createElement('div'); pr.className = 'preset';
+  pr.innerHTML = [['Whole Edge', 2560], ['Panel + Discord 4:3', 1600], ['Half', 1280], ['Two thirds', 1706], ['One third', 853]].map(([l, v]) => `<button data-w="${v}">${l}</button>`).join('');
+  pr.querySelectorAll('button').forEach(b => b.onclick = () => { d.width = +b.dataset.w; changed(); renderInsp(); renderCanvas(); }); root.appendChild(pr);
+  const sd = field(root, icue ? 'iCUE widget space is on the' : 'Panel sits on the', `<select><option value="left">Left of the Edge</option><option value="right" ${d.side === 'right' ? 'selected' : ''}>Right of the Edge</option></select>`);
+  sd.querySelector('select').onchange = e => { d.side = e.target.value; changed(); renderInsp(); };
+  head(root, 'DISCORD');
+  check(root, 'Move Discord into the free space on the Edge while the game runs (goes back to its old spot when the game closes)', d.discord, v => { d.discord = v; renderInsp(); });
+  check(root, 'Hide Discord\'s member list while it is on the Edge (gives the chat the full width; shown again when Discord goes back)', d.discordHideMembers !== false, v => d.discordHideMembers = v);
+  para(root, 'Needs the Edge set up as a Windows display (iCUE widgets still show underneath).');
+  if (!icue) check(root, 'Show the panel even when Star Citizen is closed', d.alwaysShow, v => d.alwaysShow = v);
+  head(root, 'PANEL PARTS');
+  check(root, 'Page tabs on the left', d.rail !== false, v => { d.rail = v; renderCanvas(); });
+  const rw = field(root, 'Tab width', `<input type="range" min="70" max="200" value="${d.railWidth}">`); rw.querySelector('input').oninput = e => { d.railWidth = +e.target.value; changed(); renderCanvas(); };
+  check(root, 'Info panel on the right (speed, vitals, contract…)', d.sidePanel !== false, v => { d.sidePanel = v; renderCanvas(); });
+  const sw = field(root, 'Info panel width', `<input type="range" min="250" max="700" value="${d.sideWidth}">`); sw.querySelector('input').oninput = e => { d.sideWidth = +e.target.value; changed(); renderCanvas(); };
+  para(root, 'The button area in the middle takes whatever is left. The preview in the middle is to scale.');
+}
+// ---------- Options tab ----------
+function inspOptions(root) { head(root, 'TURN THINGS ON OR OFF'); for (const [k, l] of META.optionList) check(root, l, C.options[k] !== false, v => C.options[k] = v); }
+// ---------- Auto pages tab ----------
+function inspAuto(root) {
+  head(root, 'WHICH PAGE SHOWS FOR EACH SITUATION');
+  para(root, 'The panel switches pages by itself (if “Switch pages automatically” is on in Options). Tapping a tab overrides it for 45 seconds.');
+  for (const [k, l] of META.states) { const f = field(root, l, `<select><option value="">(don't switch)</option>${C.pages.filter(p => !p.hidden).map(p => `<option value="${esc(p.id)}" ${C.auto[k] === p.id ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>`);
+    f.querySelector('select').onchange = e => { C.auto[k] = e.target.value; changed(); }; }
+}
+// ---------- Side panel tab ----------
+function inspSide(root) {
+  head(root, 'INFO CARDS ON THE RIGHT'); for (const [k, l] of META.sideCards) check(root, l, C.side[k] !== false, v => C.side[k] = v);
+  head(root, 'TOP BAR'); for (const [k, l] of META.headerItems) check(root, l, C.header[k] !== false, v => C.header[k] = v);
+}
+// ---------- Colours tab ----------
+function inspColors(root) {
+  head(root, 'COLOURS PER SHIP MAKER');
+  para(root, 'Main colour = buttons, icons, glow. Second colour = small highlights. Borders and dim text follow the main colour.');
+  for (const k of Object.keys(THEMES)) { const t = THEMES[k], o = C.themes[k] || {};
+    const row = document.createElement('div'); row.className = 'theme';
+    row.innerHTML = `<span>${k === 'DEFAULT' ? 'Default / on foot' : esc(t.name || k)}</span><input type="color" value="${o.acc || t.acc}"><input type="color" value="${o.acc2 || t.acc2}"><button title="Back to the original colours">↺</button>`;
+    const [a, b2] = row.querySelectorAll('input'), set = () => { C.themes[k] = { acc: a.value, acc2: b2.value }; changed(); $('prevTheme').value = k; renderCanvas(); };
+    a.oninput = set; b2.oninput = set; row.querySelector('button').onclick = () => { delete C.themes[k]; changed(); renderInsp(); renderCanvas(); };
+    root.appendChild(row); }
+}
+// ---------- Help tab ----------
+function inspAbout(root) {
+  head(root, 'HOW THIS WORKS');
+  para(root, `<p>Everything you change here is saved in <code>custom.json</code> in the panel folder. Press <b>Save</b> and the Edge updates straight away. Older versions are kept in <code>cache/custom-backups</code>.</p>
+  <p><b>Set up keys</b>: buttons need a keyboard key in Star Citizen. This gives every button that has none a spare key (Right Ctrl / Right Alt combos), backs up your binds first and never touches joystick binds. The game must be closed.</p>
+  <p><b>Export keybinds</b>: saves your keyboard binds as a Star Citizen control profile (<code>share-keys</code> folder). Importing a profile in-game replaces that player's keyboard binds, so “Set up keys” is the gentler way for friends.</p>
+  <p><b>Export iCUE widget</b>: makes a file you double-click to add the panel to iCUE. The panel service must be running (Start MFD shortcut).</p>
+  <p>Star Citizen folder found: <code>${esc(META.scDir)}</code> (${esc(META.channel || '?')})</p>
+  <p class="small">Unofficial fan project, not affiliated with Cloud Imperium Games. Star Citizen art belongs to CIG.</p>`);
+}
+
+// ---------- top bar ----------
+async function save() {
+  setStatus('Saving…'); const r = await H('/api/custom', { method: 'POST', body: JSON.stringify(C) }).catch(e => ({ ok: false, message: e.message }));
+  if (!r.ok) return setStatus('Save failed: ' + (r.message || ''), 'err');
+  const m = await fetch('/api/custom').then(x => x.json()); META = m; C = strip(m.custom); SAVED = JSON.stringify(C); setStatus('Saved. The Edge has updated.', 'ok'); renderAll();
+}
+$('bSave').onclick = save;
+$('bUndo').onclick = () => { if (!dirty() || confirm('Throw away your unsaved changes?')) { C = JSON.parse(SAVED); sel = null; sub = null; renderAll(); setStatus(); } };
+$('bReset').onclick = async () => { if (!confirm('Put EVERYTHING back to the original layout? (Your current version is backed up.)')) return;
+  await H('/api/custom/reset', { method: 'POST', body: '{}' }); SAVED = ''; await load(); setStatus('Back to defaults.', 'ok'); };
+function modal(html) { $('mbox').innerHTML = html + `<div style="margin-top:12px;text-align:right"><button id="mClose">Close</button></div>`; $('modal').classList.add('show'); $('mClose').onclick = () => $('modal').classList.remove('show'); }
+$('bKeys').onclick = async () => {
+  if (dirty()) await save();
+  const r = await H('/api/setup-keys', { method: 'POST', body: '{}' });
+  if (!r.ok) return modal(`<h3>SET UP KEYS</h3><div class="msg warn">${esc(r.message || 'Could not read your keybinds.')}</div>`);
+  if (!r.plan.length) return modal('<h3>SET UP KEYS</h3><div class="msg ok">Every button already has a key.</div>');
+  modal(`<h3>SET UP KEYS</h3><p>${r.plan.length} buttons have no key. They will get these spare keys (your binds are backed up first; joystick binds are not touched). <b>Star Citizen must be closed.</b></p>
+    <div class="small" style="columns:2">${r.plan.map(p => `${esc((ACT[p.action] || {}).label || p.action)}: <code>${esc(p.kb.toUpperCase())}</code>`).join('<br>')}</div>
+    <div style="margin-top:10px"><button class="pri" id="mGo">Add these keys</button></div>`);
+  $('mGo').onclick = async () => { const a = await H('/api/setup-keys', { method: 'POST', body: '{"apply":true}' });
+    modal(a.ok ? `<h3>SET UP KEYS</h3><div class="msg ok">Added ${a.added} keys. Backup: <code>${esc(a.backup || '')}</code></div>` : `<h3>SET UP KEYS</h3><div class="msg warn">${esc(a.message)}</div>`);
+    fetch('/api/actions').then(r => r.json()).then(x => { ACTIONS = x; ACT = Object.fromEntries(x.map(y => [y.a, y])); renderCanvas(); }); };
+};
+$('bExportKeys').onclick = async () => { const r = await H('/api/export-keys', { method: 'POST', body: '{}' });
+  modal(r.ok ? `<h3>KEYBINDS EXPORTED</h3><div class="msg ok">${r.count} keyboard binds saved to<br><code>${esc(r.file)}</code></div>
+    <p>To use it on another PC: copy the file to <code>StarCitizen\\LIVE\\user\\client\\0\\Controls\\Mappings</code>, then in game: Options › Keybindings › Control Profiles and pick <b>SC_Edge_MFD</b>. That replaces that player's keyboard binds (joystick binds stay).</p><button id="mOpen">Show the file</button>`
+    : `<h3>EXPORT KEYBINDS</h3><div class="msg warn">${esc(r.message)}</div>`);
+  const o = $('mOpen'); if (o) o.onclick = () => H('/api/open-folder', { method: 'POST', body: JSON.stringify({ which: 'keys' }) }); };
+$('bIcue').onclick = async () => { if (dirty()) await save(); setStatus('Building the iCUE widget…');
+  const r = await H('/api/export-icue', { method: 'POST', body: '{}' }); setStatus();
+  modal(r.ok ? `<h3>iCUE WIDGET READY</h3><div class="msg ok">Saved: <code>${esc(r.file)}</code></div>
+    <p>Double-click that file (or in iCUE: Widgets › <b>+</b>) to add it. Then put the <b>SC Edge MFD</b> widget on an Edge page at any size, from small up to the whole screen.</p>
+    <p class="small">The widget shows the panel from this PC, so the panel service has to be running (Start MFD / RSI Launcher shortcut). Layout changes you save here show up in the widget straight away, no new export needed.</p><button id="mOpen">Show the file</button>`
+    : `<h3>iCUE WIDGET</h3><div class="msg warn">${esc(r.message)}</div>`);
+  const o = $('mOpen'); if (o) o.onclick = () => H('/api/open-folder', { method: 'POST', body: JSON.stringify({ which: 'icue' }) }); };
+load().catch(e => setStatus('Could not load: ' + e.message, 'err'));
+</script>
+</body>
+</html>

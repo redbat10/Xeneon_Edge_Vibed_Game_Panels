@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game panel</title>
+<!-- The Edge Board's own page for "buttons" game panels (made in the panel maker, no code). It reads the pack's game.json
+     and draws its buttons; a tap presses that button's keys in the game (only while the game is in front). -->
+<style>
+  :root { --accent: #ff8a1f; --tile: #0d0d0d; --line: #222; --dim: #9a9a9a; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; padding: 14px 14px 14px; gap: 10px; }
+  header { display: flex; align-items: center; gap: 14px; height: 78px; flex: none; padding-right: 250px; margin-top: -8px; }
+  header h1 { font-size: 28px; letter-spacing: 3px; color: var(--accent); text-transform: uppercase; }
+  header .st { font-size: 18px; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+  header .st i { width: 12px; height: 12px; border-radius: 50%; background: #666; }
+  body.running header .st i { background: #3ddc6a; box-shadow: 0 0 8px #3ddc6a; }
+  #msg { margin-left: auto; font-size: 18px; color: #ffb35c; min-height: 1em; }
+  #groups { flex: 1; display: flex; gap: 12px; min-height: 0; }
+  .grp { flex: 1 1 0; display: flex; flex-direction: column; gap: 8px; background: var(--tile); border: 1px solid var(--line); border-radius: 14px; padding: 10px; min-width: 0; }
+  .grp h2 { font-size: 16px; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; height: 20px; }
+  .grid { flex: 1; display: grid; gap: 8px; min-height: 0; }
+  button { border: 0; border-radius: 10px; background: #1a1a1a; color: #fff; font: inherit; font-size: 20px; font-weight: 600;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
+  button em { font-style: normal; text-align: center; line-height: 1.1; }
+  button .ico { width: 38px; height: 38px; color: var(--c, var(--accent)); display: inline-flex; }
+  button .ico svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  button.pressed { background: var(--c, var(--accent)); color: #000; } button.pressed .ico { color: #000; }
+  button.nokey { opacity: .35; }
+  button.refused { outline: 2px solid #ff3b30; }
+  #empty { margin: auto; font-size: 26px; color: var(--dim); text-align: center; }
+</style>
+</head>
+<body>
+  <header><h1 id="title">Game panel</h1><span class="st"><i></i><span id="st">checking…</span></span><span id="msg"></span></header>
+  <div id="groups"></div>
+<script src="/_/icons.js"></script>
+<script src="/_/panel-kit.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let msgT = null;
+function say(t) { $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => $('msg').textContent = '', 2500); }
+(async function () {
+  // design height 720: scale to any screen height (the width adapts)
+  const z = () => { document.documentElement.style.zoom = Math.max(0.45, Math.min(2, innerHeight / 720)); };
+  addEventListener('resize', z); z();
+  const base = location.pathname.split('/').slice(0, 2).join('/');
+  const g = await (await fetch(base + '/game.json', { cache: 'no-store' })).json();
+  document.title = g.name; $('title').textContent = g.name;
+  const btns = (g.panel && g.panel.buttons) || [], cols = (g.panel && g.panel.columns) || 6;
+  if (!btns.length) { $('groups').innerHTML = '<div id="empty">No buttons yet.<br>Add some with Customize on this game\'s card.</div>'; }
+  // buttons with a group name get their own box; the rest share one box
+  const groups = []; const byName = {};
+  for (const b of btns) { const n = b.group || ''; if (!byName[n]) { byName[n] = { name: n, list: [] }; groups.push(byName[n]); } byName[n].list.push(b); }
+  const total = btns.length || 1;
+  for (const gr of groups) {
+    const box = document.createElement('section'); box.className = 'grp';
+    box.style.flexGrow = Math.max(1, Math.round(gr.list.length / total * 10));
+    if (gr.name) { const h = document.createElement('h2'); h.textContent = gr.name; box.appendChild(h); }
+    const grid = document.createElement('div'); grid.className = 'grid';
+    const c = groups.length === 1 ? cols : Math.max(1, Math.min(cols, Math.ceil(Math.sqrt(gr.list.length * 2))));
+    grid.style.gridTemplateColumns = 'repeat(' + c + ', 1fr)'; grid.style.gridAutoRows = '1fr';
+    for (const b of gr.list) {
+      const el = document.createElement('button');
+      el.innerHTML = (b.icon ? '<span class="ico" data-ico="' + b.icon + '"></span>' : '') + '<em></em>';
+      el.querySelector('em').textContent = b.label || b.keys || '?';
+      if (b.color) el.style.setProperty('--c', b.color);
+      if (!b.keys) el.classList.add('nokey');
+      el.addEventListener('pointerdown', async () => {
+        if (!b.keys) return say('No key set for ' + (b.label || 'this button'));
+        el.classList.add('pressed'); setTimeout(() => el.classList.remove('pressed'), 180);
+        const r = await EdgePanel.press(b.keys, b.ms);
+        if (!r.ok) { el.classList.add('refused'); setTimeout(() => el.classList.remove('refused'), 900);
+          say(r.why === 'game not in front' ? g.name + ' isn\'t the window in front: key not sent' : 'Not sent: ' + (r.why || 'error')); }
+      });
+      grid.appendChild(el);
+    }
+    box.appendChild(grid); $('groups').appendChild(box);
+  }
+  drawIcons();
+  EdgePanel.onState(s => { document.body.classList.toggle('running', !!s.running); $('st').textContent = s.running ? 'Running' : 'Not running'; });
+})();
+</script>
+</body>
+</html>

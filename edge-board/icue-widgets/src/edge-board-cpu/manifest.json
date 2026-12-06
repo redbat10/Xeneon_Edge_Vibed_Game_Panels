@@ -1,0 +1,24 @@
+{
+  "author": "Edge Board (fan project)",
+  "id": "com.edgeboard.cpu",
+  "name": "Edge Board - CPU",
+  "description": "The Edge Board CPU tile: temperature, load bar, CCD temps. Readings from iCUE. Needs nothing else installed. Free, MIT licence; not affiliated with Corsair.",
+  "version": "2.0.42843",
+  "preview_icon": "resources/icon.svg",
+  "min_framework_version": "1.0.0",
+  "min_app_version": "5.47",
+  "os": [
+    {
+      "platform": "windows"
+    }
+  ],
+  "supported_devices": [
+    {
+      "type": "dashboard_lcd"
+    }
+  ],
+  "interactive": false,
+  "required_plugins": [
+    "widgetbuilder.sensorsdataprovider:Sensors:1.0"
+  ]
+}

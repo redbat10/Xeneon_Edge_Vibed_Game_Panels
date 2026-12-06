@@ -1,0 +1,72 @@
+{
+  "enabled": true,
+  "mode": "board",
+  "clock_24h": false,
+  "accent": "#ff8a1f",
+  "volume_step": 5,
+  "discord_third": "right",
+  "discord_hide_members": true,
+  "pointer_return": true,
+  "screen": "auto",
+  "widgets": {
+    "cpu": true,
+    "clock": true,
+    "date": true,
+    "weather": true,
+    "gpu": true,
+    "memory": true,
+    "buttons": true,
+    "fps": true
+  },
+  "buttons": {
+    "volume": true,
+    "mic": true,
+    "media": true,
+    "discord_dock": true,
+    "games": true,
+    "launchers": true
+  },
+  "weather": {
+    "name": "",
+    "lat": null,
+    "lon": null,
+    "units": "F"
+  },
+  "sensors": {
+    "source": "auto",
+    "fps": "auto",
+    "lhm_url": "http://127.0.0.1:8085/data.json",
+    "presentmon": ""
+  },
+  "games": {
+    "starcitizen": {
+      "enabled": true,
+      "auto_open": true,
+      "panel_url": "http://127.0.0.1:29430/",
+      "panel_dir": "",
+      "exe": ""
+    }
+  },
+  "launchers": [
+    {
+      "name": "Discord",
+      "icon": "discord",
+      "command": "\"%LOCALAPPDATA%\\Discord\\Update.exe\" --processStart Discord.exe"
+    },
+    {
+      "name": "Files",
+      "icon": "folder",
+      "command": "explorer.exe"
+    },
+    {
+      "name": "Terminal",
+      "icon": "terminal",
+      "command": "wt.exe"
+    },
+    {
+      "name": "Steam",
+      "icon": "steam",
+      "command": "steam://open/main"
+    }
+  ]
+}

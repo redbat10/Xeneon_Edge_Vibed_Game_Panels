@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="SC Edge MFD">
+  <rect width="128" height="128" rx="24" fill="#05090d"/>
+  <rect x="14" y="40" width="100" height="48" rx="6" fill="none" stroke="#35c4ff" stroke-width="5"/>
+  <path d="M26 52h16v24H26zM48 52h16v24H48zM70 52h16v24H70z" fill="#35c4ff" opacity=".85"/>
+  <path d="M92 52h10v24H92z" fill="#ffb347"/>
+</svg>

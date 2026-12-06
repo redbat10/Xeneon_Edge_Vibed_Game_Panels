@@ -1,0 +1,32 @@
+' Starts the Edge Board (hidden, if not already running) and then the RSI Launcher.
+' Used by the "RSI Launcher" shortcuts. No console window flashes.
+Option Explicit
+Dim sh, wmi, procs, here, running, p
+Set sh = CreateObject("WScript.Shell")
+Dim fso0
+Set fso0 = CreateObject("Scripting.FileSystemObject")
+here = fso0.GetParentFolderName(WScript.ScriptFullName)
+
+' 12/05: the Edge Board now shows the SC panel when the game runs, and only moves
+' Discord when you tap Dock. So this starts the board instead of the old mfd-host window (backup: .bak-2026-12-05).
+Dim board
+board = fso0.GetAbsolutePathName(here & "\..\edge-board-win\start-board.vbs")
+If fso0.FileExists(board) Then sh.Run "wscript.exe """ & board & """", 0, False
+
+' the RSI Launcher: usual install folder, else the path the launcher registered for uninstall
+Dim fso, exe, k
+Set fso = CreateObject("Scripting.FileSystemObject")
+exe = sh.ExpandEnvironmentStrings("%ProgramFiles%") & "\Roberts Space Industries\RSI Launcher\RSI Launcher.exe"
+If Not fso.FileExists(exe) Then
+  On Error Resume Next
+  For Each k In Array("HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\81bfc699-f883-50c7-b674-2483b6baae23\DisplayIcon", _
+                      "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\81bfc699-f883-50c7-b674-2483b6baae23\DisplayIcon")
+    If Not fso.FileExists(exe) Then exe = fso.GetParentFolderName(Replace(sh.RegRead(k), """", "")) & "\RSI Launcher.exe"
+  Next
+  On Error GoTo 0
+End If
+If fso.FileExists(exe) Then
+  sh.Run """" & exe & """", 1, False
+Else
+  MsgBox "RSI Launcher not found. The Edge Board is running; start the launcher yourself.", 64, "SC Edge MFD"
+End If

@@ -1,0 +1,79 @@
+# SC Edge MFD
+
+A touch "MFD" for **Star Citizen** on the **Corsair XENEON EDGE** (2560 × 720 touchscreen).
+Pages for On Foot, Flight, Combat, Mining, Salvage and a SHIP page that rebuilds the in-game
+MFD screens (Config, Status with your ship's picture and shields, Diagnostics, Power).
+It switches pages by itself from the game's live data, lights buttons with the real state
+(gear down, lights on, power off…), colours itself to the ship maker, and can put Discord
+next to it on the Edge while you play.
+
+> **Unofficial fan project, not affiliated with Cloud Imperium Games.** Free, never for sale.
+> Star Citizen®, Roberts Space Industries® and Cloud Imperium® are trademarks of Cloud Imperium
+> Rights LLC. Game art (icons, ship pictures) belongs to CIG and is used under their fan rules.
+
+## Quick start
+
+1. Unzip this folder anywhere (for example `D:\Games\SC-Edge-MFD`). Keep it there.
+2. Double-click **SETUP.cmd**. It asks before each step:
+   - finds your Star Citizen folder,
+   - copies the game's own HUD icons from your install (ship pictures for 251 ships are already included),
+   - turns on the game's live-data feed (`GRPC_CLIENT_SERVER_ENABLED`, optional),
+   - gives panel buttons spare keyboard keys (backs up your binds, never touches joysticks),
+   - makes shortcuts.
+3. Start Star Citizen with the **SC Edge MFD + RSI Launcher** shortcut (or run `start-panel.cmd`,
+   then start the game any way you like). The panel appears on the Edge when the game runs.
+4. Make it yours: **Edge MFD Customizer** shortcut (or `customizer.cmd`).
+
+Nothing else to install: Node.js is included in `runtime\`. Needs Windows 10/11 and Google Chrome
+or Microsoft Edge (the browser draws the panel).
+
+## Two ways to show it
+
+| | Window on the Edge | iCUE widget |
+|---|---|---|
+| Edge setting | XENEON EDGE used as a Windows display ("monitor mode") | Edge in iCUE widget mode |
+| Size | any width, left or right side; Discord can fill the rest | any iCUE widget size, small up to the whole screen |
+| How | default | Customizer › Display › iCUE widget, then **Export iCUE widget** and double-click the file |
+
+Either way the panel service on your PC does the work, so start it (shortcut above) before playing.
+
+## The customizer
+
+Everything can be changed and switched off:
+
+- **Pages**: add, copy, rename, reorder, hide; pick which page shows for each situation (on foot, flight, mining…).
+- **Buttons**: drag anywhere, drag the corner to resize, any game action (searchable list of every action in
+  your game version), label, icon (the game's own icons), hold-to-confirm, press length; folders for extras (emotes).
+- **Display**: panel width (whole Edge, half, ⅓…), side, Discord on/off (and hiding Discord's member list while it's on the Edge), tab rail and info panel on/off and width.
+- **Options**: auto page switching, ship colours, ship pictures, Ctrl+Alt+E mouse jump, key labels, clock screen.
+- **Side panel**: each info card and top-bar item on/off.
+- **Colours**: main and second colour for every ship maker.
+- **Set up keys** (game closed), **Export keybinds** (a Star Citizen control profile), **Export iCUE widget**.
+
+Your layout is saved in `custom.json` (backups in `cache\custom-backups`). Delete it to start over.
+
+## Keybinds
+
+The panel presses keyboard keys. **Set up keys** (setup step 6, or the customizer button) only *adds*
+spare keys for actions that have none, after backing up `actionmaps.xml`. Joystick binds are never touched.
+
+`share-keys\layout_SC_Edge_MFD_exported.xml` is a complete keyboard profile from the author's PC
+(only the panel's spare keys on top of the game defaults). To use it copy it to
+`StarCitizen\LIVE\user\client\0\Controls\Mappings` and pick **SC_Edge_MFD** under
+Options › Keybindings › Control Profiles in game. **That replaces your keyboard binds**, so
+"Set up keys" is the gentler choice if you have your own.
+
+## Safety
+
+- Keys are only sent when Star Citizen is the window in front; Self-Destruct and Eject can't be pressed.
+- The service only listens on your own PC (127.0.0.1) and refuses requests from websites.
+- The panel window never takes focus from the game; touching it doesn't move your mouse.
+
+## Changing the code
+
+It's all plain, readable source (JavaScript, HTML, PowerShell); nothing is compiled or hidden.
+Start with **HOW-IT-WORKS.md**. It is written so you, or an AI coding assistant, can find your way around.
+
+## Licence
+
+Code: MIT (see `LICENSE`). Third-party parts and game art: see `NOTICE.md`.

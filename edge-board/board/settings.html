@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edge Board settings</title>
+<link rel="stylesheet" href="board.css">
+<style>
+  html, body { overflow: auto; user-select: text; -webkit-user-select: text; touch-action: auto; }
+  body { padding: 24px 32px; display: block; max-width: 1100px; }
+  h1 { font-size: 30px; margin-bottom: 4px; } h1 span { color: var(--accent); }
+  h3 { font-size: 20px; margin: 22px 0 10px; color: var(--accent); }
+  p.note { color: var(--dim); font-size: 15px; margin-bottom: 8px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+  label.sw { display: flex; align-items: center; gap: 10px; background: var(--tile); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; font-size: 17px; cursor: pointer; }
+  label.sw.master { border-color: var(--accent); font-weight: 700; }
+  input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+  input[type=text], select { -webkit-appearance: none; appearance: none; background: #111; color: #fff; border: 1px solid #333;
+    border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 16px; }
+  select { padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, #ff8a1f 50%), linear-gradient(135deg, #ff8a1f 50%, transparent 50%);
+    background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  option { background: #111; color: #fff; }
+  input[type=color] { -webkit-appearance: none; width: 48px; height: 36px; border: 1px solid #333; border-radius: 8px; background: #111; padding: 3px; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+  .line { display: flex; gap: 10px; align-items: center; margin: 6px 0; flex-wrap: wrap; font-size: 17px; }
+  .btn { min-width: 0; height: 40px; padding: 0 16px; font-size: 16px; display: inline-flex; flex-direction: row; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: #000; }
+  #results button { margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; } td { padding: 4px 6px; } td input { width: 100%; }
+  #saved { color: var(--accent); margin-left: 12px; }
+  #sensor { font-size: 15px; }
+  input[type=range] { width: 260px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+  <h1>Edge Board <span>settings</span></h1>
+  <p class="note">Every widget and button has its own switch. Changes show on the Edge as soon as you press Save.</p>
+  <div class="opts"><label class="sw master"><input type="checkbox" id="enabled"> Edge Board on (master switch)</label></div>
+  <h3>Who owns the screen</h3>
+  <div class="line"><select id="mode"><option value="board">Edge Board: our board is the screen (it makes room when Discord docks)</option>
+    <option value="icue">iCUE: iCUE's widgets are the screen; the Edge Board only shows for the Games menu and game panels</option></select></div>
+  <p class="note">With iCUE, import our widgets (Discord + Games buttons, or our tiles) in iCUE: Start Menu › Edge Board › iCUE widgets.
+    <button class="btn" id="offkeep" type="button">Turn the Edge Board off and keep iCUE</button></p>
+
+  <h3>Widgets</h3>
+  <div class="opts" id="wbox"></div>
+  <p class="note" id="sensor"></p>
+  <div class="line">Temperatures from <select id="src"><option value="auto">Automatic (LibreHardwareMonitor, else HWiNFO)</option><option value="lhm">LibreHardwareMonitor</option>
+    <option value="hwinfo">HWiNFO</option><option value="none">Off</option></select>
+    &nbsp; FPS from <select id="fpsrc"><option value="auto">Automatic (PresentMon, else HWiNFO)</option><option value="presentmon">PresentMon</option>
+    <option value="hwinfo">HWiNFO</option><option value="none">Off</option></select></div>
+  <p class="note" id="fpsnote"></p>
+
+  <h3>Buttons</h3>
+  <div class="opts" id="bbox"></div>
+
+  <h3>Behaviour</h3>
+  <div class="opts">
+    <label class="sw"><input type="checkbox" id="pointer_return"> Put the mouse back after a mouse click on the Edge</label>
+    <label class="sw"><input type="checkbox" id="clock_24h"> 24-hour clock</label>
+    <label class="sw"><input type="checkbox" id="discord_hide_members"> Hide Discord's member list while it's docked</label>
+  </div>
+  <div class="line">Discord dock goes on the
+    <select id="discord_third"><option value="left">left</option><option value="middle">middle (iCUE mode)</option><option value="right">right</option></select>
+    third of the Edge. &nbsp; Accent colour <input type="color" id="accent"> &nbsp; Volume step
+    <select id="volume_step"><option>1</option><option>2</option><option>5</option><option>10</option></select>%
+  </div>
+
+  <h3>Touchscreen</h3>
+  <p class="note">Which screen the board lives on. <b>Automatic</b> picks the screen Windows has your touchscreen mapped to (if touch lands on the wrong
+    screen, fix it in Windows: Control Panel › Tablet PC Settings › Setup). Any size works; the board scales to fit.</p>
+  <div class="line">Board screen <select id="screen"><option value="auto">Automatic (the touchscreen)</option></select> <span id="screen-now" class="dim"></span></div>
+
+  <h3>Screen picture</h3>
+  <p class="note">The touchscreen's own brightness and contrast (what iCUE used to set). Changes right away, no Save needed; the screen remembers it.
+    Works on screens that support DDC/CI (most do; some turn it off in their own menu).</p>
+  <div class="line" id="screenrow">Brightness <input type="range" id="bright" min="0" max="100"> <b id="brightv"></b>
+    &nbsp;&nbsp; Contrast <input type="range" id="contrast" min="0" max="100"> <b id="contrastv"></b> <span id="screenmsg" class="dim"></span></div>
+
+  <h3>Games menu</h3>
+  <p class="note"><a href="/games" style="color:var(--accent)">Game panels: install, make, share or remove game panels ›</a></p>
+  <p class="note">Windows games only. A game's panel shows on the Edge by itself when the game starts and goes back to the board when it closes;
+    Leave (or picking another card) holds until then.</p>
+  <div class="opts">
+    <label class="sw"><input type="checkbox" id="sc_enabled"> Star Citizen card</label>
+    <label class="sw"><input type="checkbox" id="sc_auto_open"> Open the Star Citizen panel when the game starts</label>
+  </div>
+
+  <h3>Weather</h3>
+  <p class="note">Free forecast from open-meteo.com (no account). Only your town's coordinates are sent.</p>
+  <div class="line">Town: <input type="text" id="city" placeholder="e.g. your town"> <button class="btn" id="find">Find</button>
+    Units <select id="units"><option value="F">°F</option><option value="C">°C</option></select>
+    <span id="place" class="dim"></span></div>
+  <div id="results"></div>
+
+  <h3>App buttons</h3>
+  <p class="note">Name, icon (discord, folder, terminal, steam, app) and the command that starts it (a program, a program with
+    arguments, or a link like steam://open/main). %LOCALAPPDATA% and other Windows variables work.</p>
+  <table id="apps"></table>
+  <button class="btn" id="add">+ Add app</button>
+
+  <div class="line" style="margin-top:24px"><button class="btn primary" id="save">Save</button>
+    <button class="btn" id="reset">Back to defaults</button><span id="saved"></span></div>
+
+<script src="icons.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'x-eb': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json());
+const NAMES = { cpu: 'CPU temp & load', clock: 'Clock', date: 'Date', weather: 'Weather', gpu: 'GPU temp & load',
+  memory: 'RAM & SSD', fps: 'FPS (on the GPU tile)', buttons: 'Button row', volume: 'Volume', mic: 'Mic mute', media: 'Media keys',
+  discord_dock: 'Discord dock', games: 'Games (game panels)', launchers: 'App buttons' };
+let conf;
+function switches(boxId, obj) {
+  const box = $(boxId); box.innerHTML = '';
+  for (const k of Object.keys(obj)) {
+    const l = document.createElement('label'); l.className = 'sw';
+    l.innerHTML = '<input type="checkbox"> <span></span>';
+    l.querySelector('input').checked = obj[k] !== false; l.querySelector('input').dataset.key = k;
+    l.querySelector('span').textContent = NAMES[k] || k;
+    box.appendChild(l);
+  }
+}
+function appRow(a) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td style="width:18%"><input type="text" class="n"></td><td style="width:14%"><input type="text" class="i"></td>' +
+    '<td><input type="text" class="c"></td><td style="width:60px"><button class="btn">✕</button></td>';
+  tr.querySelector('.n').value = a.name || ''; tr.querySelector('.i').value = a.icon || 'app'; tr.querySelector('.c').value = a.command || '';
+  tr.querySelector('button').onclick = () => tr.remove();
+  $('apps').appendChild(tr);
+}
+function show(c, sensors) {
+  conf = c;
+  document.documentElement.style.setProperty('--accent', conf.accent);
+  $('enabled').checked = conf.enabled; $('mode').value = conf.mode || 'board';
+  switches('wbox', conf.widgets); switches('bbox', conf.buttons);
+  for (const k of ['pointer_return', 'clock_24h', 'discord_hide_members']) $(k).checked = !!conf[k];
+  screens(conf.screen);
+  $('discord_third').value = conf.discord_third; $('accent').value = conf.accent; $('volume_step').value = String(conf.volume_step);
+  $('units').value = conf.weather.units || 'F';
+  const sc = conf.games.starcitizen; $('sc_enabled').checked = sc.enabled !== false; $('sc_auto_open').checked = sc.auto_open !== false;
+  $('place').textContent = conf.weather.name ? 'Now: ' + conf.weather.name : 'No town set';
+  $('apps').innerHTML = ''; (conf.launchers || []).forEach(appRow);
+  $('src').value = conf.sensors.source || 'auto'; $('fpsrc').value = conf.sensors.fps || 'auto';
+  if (sensors) $('sensor').textContent = sensors.source.temps === 'none'
+    ? 'No CPU/RAM/SSD temperatures right now: ' + (sensors.source.why || 'no source') + '. They need LibreHardwareMonitor (web server on) or HWiNFO (Shared Memory Support on). See the read me.'
+    : 'Temperatures come from ' + sensors.source.temps + '.';
+}
+fetch('/api/state').then(r => r.json()).then(d => { show(d.conf, d.sensors); const f = d.fps || {};
+  $('fpsnote').textContent = f.value != null ? 'FPS now: ' + f.value + ' (' + f.source + (f.app ? ', ' + f.app : '') + ')' : 'FPS shows on the GPU tile while a game from the Games menu runs' + (f.why && f.why !== 'no game from the Games menu running' ? ' (' + f.why + ')' : '') + '.'; });
+// every screen Windows has, with its size; the one with your touchscreen is marked
+async function screens(want) {
+  const r = await fetch('/api/screens').then(x => x.json()).catch(() => null); if (!r || !r.screens) return;
+  const sel = $('screen'); sel.length = 1;
+  for (const s of r.screens) { const o = document.createElement('option'); o.value = s.name;
+    o.textContent = s.name.replace('\\\\.\\', '') + ' · ' + s.w + '×' + s.h + (s.scale !== 100 ? ' · ' + s.scale + '%' : '') + (s.touch ? ' · touchscreen' : '') + (s.primary ? ' · main screen' : ''); sel.appendChild(o); }
+  sel.value = [...sel.options].some(o => o.value === want) ? want : 'auto';
+  const on = r.screens.find(s => s.name === r.host.on);
+  $('screen-now').textContent = on ? 'Now on ' + on.name.replace('\\\\.\\', '') + ' (' + on.w + '×' + on.h + ')' : 'No touchscreen found right now';
+}
+$('find').onclick = async () => {
+  const list = await fetch('/api/geocode?q=' + encodeURIComponent($('city').value.trim())).then(r => r.json());
+  const r = $('results'); r.innerHTML = '';
+  if (!list.length) { r.textContent = 'Nothing found'; return; }
+  for (const p of list) {
+    const b = document.createElement('button'); b.className = 'btn';
+    const name = [p.name, p.admin1, p.country_code].filter(Boolean).join(', ');
+    b.textContent = name;
+    b.onclick = () => { conf.weather.name = name; conf.weather.lat = p.latitude; conf.weather.lon = p.longitude; $('place').textContent = 'Picked: ' + name; r.innerHTML = ''; };
+    r.appendChild(b); r.appendChild(document.createElement('br'));
+  }
+};
+// Edge brightness/contrast: read once, send changes as the slider moves (at most every 150 ms)
+async function screen(arg) { const r = await post('/api/act', { act: 'screen', arg }); 
+  if (!r.ok) { $('screenmsg').textContent = 'The Edge did not answer (' + (r.why || 'DDC/CI off?') + ')'; return; }
+  $('screenmsg').textContent = ''; for (const k of ['bright', 'contrast']) { const v = k === 'bright' ? r.brightness : r.contrast;
+    if (v != null && document.activeElement !== $(k)) $(k).value = v; $(k + 'v').textContent = $(k).value; } }
+screen();
+for (const k of ['bright', 'contrast']) { let t = null;
+  $(k).oninput = () => { $(k + 'v').textContent = $(k).value; clearTimeout(t);
+    t = setTimeout(() => screen(k === 'bright' ? { brightness: +$(k).value } : { contrast: +$(k).value }), 150); }; }
+$('add').onclick = () => appRow({ icon: 'app' });
+// one click for friends who'd rather keep iCUE: board off (iCUE widgets of ours show "Edge Board off"); undo with the master switch
+$('offkeep').onclick = async () => { if (!confirm('Turn the Edge Board off? iCUE keeps the screen. Our iCUE buttons show "off" until you switch it back on here (or uninstall it: Start Menu › Edge Board › Uninstall).')) return;
+  conf.enabled = false; conf.mode = 'icue'; const r = await post('/api/config', conf); if (r.ok) { show(r.conf); saved(); } };
+$('reset').onclick = async () => { if (confirm('Put every setting back to the defaults?')) { const r = await post('/api/config/reset'); show(r.conf); saved(); } };
+function saved() { $('saved').textContent = 'Saved ✓'; setTimeout(() => $('saved').textContent = '', 2500); }
+$('save').onclick = async () => {
+  conf.enabled = $('enabled').checked; conf.mode = $('mode').value;
+  document.querySelectorAll('#wbox input').forEach(i => conf.widgets[i.dataset.key] = i.checked);
+  document.querySelectorAll('#bbox input').forEach(i => conf.buttons[i.dataset.key] = i.checked);
+  for (const k of ['pointer_return', 'clock_24h', 'discord_hide_members']) conf[k] = $(k).checked;
+  conf.screen = $('screen').value; conf.sensors.source = $('src').value; conf.sensors.fps = $('fpsrc').value;
+  conf.discord_third = $('discord_third').value; conf.accent = $('accent').value;
+  conf.volume_step = parseInt($('volume_step').value, 10); conf.weather.units = $('units').value;
+  conf.games.starcitizen.enabled = $('sc_enabled').checked; conf.games.starcitizen.auto_open = $('sc_auto_open').checked;
+  conf.launchers = [...document.querySelectorAll('#apps tr')].map(tr => ({ name: tr.querySelector('.n').value.trim(),
+    icon: tr.querySelector('.i').value.trim() || 'app', command: tr.querySelector('.c').value.trim() })).filter(a => a.name && a.command);
+  const r = await post('/api/config', conf); if (r.ok) { show(r.conf); saved(); } else $('saved').textContent = 'Not saved';
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--bg, #000); color: var(--txt, #fff); font-family: 'Segoe UI', Bahnschrift, sans-serif; container-type: size; display: flex; align-items: stretch; user-select: none; }
+body.right { flex-direction: row; } body.left { flex-direction: row-reverse; }
+#face { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+#btn { flex: none; width: clamp(70px, 17cqw, 160px); margin: 6% 3%; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--acc) 55%, transparent);
+  color: var(--acc); background: color-mix(in srgb, var(--acc) 8%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6%;
+  font: 600 clamp(11px, 5cqh, 18px)/1.1 'Segoe UI', sans-serif; cursor: pointer; transition: background .15s, box-shadow .15s; }
+#btn svg { width: 46%; max-height: 38%; }
+#btn .arr { font-size: 1.4em; line-height: 1; }
+#btn.down { background: var(--acc); color: var(--bg, #000); box-shadow: 0 0 18px color-mix(in srgb, var(--acc) 60%, transparent); }
+#btn.off { opacity: .35; border-style: dashed; }
+#btn:active { transform: scale(.96); }
+body.solo #btn { flex: 1; width: auto; margin: 5%; font-size: clamp(12px, 9cqh, 30px); }
+body.solo #btn svg { width: auto; height: 34%; max-height: none; }
+/* clock: like iCUE's: bold condensed digits, seconds over AM/PM */
+.clk { display: flex; align-items: center; gap: 1.5cqh; font-family: Bahnschrift, 'Segoe UI', sans-serif; font-variation-settings: 'wdth' 75, 'wght' 700; font-stretch: condensed; font-weight: 700; }
+.clk .hm { font-size: min(44cqh, 19cqw); line-height: 1; letter-spacing: -.01em; }
+.clk .side { display: flex; flex-direction: column; justify-content: center; font-size: min(15cqh, 6.5cqw); line-height: 1.05; }
+.clk .ap { color: color-mix(in srgb, var(--txt) 75%, transparent); }
+/* date: day name, big thin number, month year */
+.date { display: flex; flex-direction: column; align-items: center; line-height: 1.05; }
+.date .dn { font-size: min(10cqh, 6cqw); font-weight: 400; }
+.date .d { font-size: min(42cqh, 24cqw); font-weight: 300; line-height: 1; }
+.date .my { font-size: min(10cqh, 6cqw); font-weight: 400; }

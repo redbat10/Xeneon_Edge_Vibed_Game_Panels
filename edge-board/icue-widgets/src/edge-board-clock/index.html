@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>'Edge Board - Clock and Weather'</title>
+  <link rel="icon" href="resources/icon.svg" type="image/svg+xml" />
+  <meta name="x-icue-property" content="town" data-label="'Town (for the weather)'" data-type="textfield" data-default="''" />
+  <meta name="x-icue-property" content="units" data-label="'Temperature'" data-type="combobox" data-default="'F'" data-values="[{'key':'F','value':'Fahrenheit'},{'key':'C','value':'Celsius'}]" />
+  <meta name="x-icue-property" content="use24h" data-label="'24-hour clock'" data-type="switch" data-default="false" />
+  <meta name="x-icue-property" content="showSeconds" data-label="'Show seconds'" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="showDate" data-label="'Date'" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="showWeather" data-label="'Weather'" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="accent" data-label="'Accent colour'" data-type="color" data-default="'#ff8a1f'" />
+  <meta name="x-icue-property" content="textColor" data-label="'Text colour'" data-type="color" data-default="'#ffffff'" />
+  <meta name="x-icue-property" content="tileColor" data-label="'Tile colour'" data-type="color" data-default="'#0d0d0d'" />
+  <meta name="x-icue-property" content="background" data-label="'Background'" data-type="color" data-default="'#000000'" />
+  <script id="x-icue-groups" type="application/json">
+  [{"title":"'Clock and Weather'","properties":["town","units","use24h","showSeconds","showDate","showWeather"]},{"title":"'Look'","properties":["accent","textColor","tileColor","background"]}]
+  </script>
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body class="clock">
+  <section class="tile center"><div class="clockwrap"><div id="clock">--:--<span id="secs"></span></div><div id="ampm"></div></div>
+  <div id="date"><span id="dow"></span><span id="day"></span><span id="mon"></span></div>
+  <div class="weather" id="weather"><span class="ico big-ico" id="wx-ico" data-ico="cloud"></span><div><div id="wx-temp">--°</div><div id="wx-desc" class="dim">Set your town in this widget's settings</div></div><div class="wx-days" id="wx-days"></div></div></section>
+  
+  <script>
+// Simple line icons (drawn for Edge Board, MIT). Usage: <span class="ico" data-ico="name"></span>
+const ICONS = {
+  cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  gpu: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="9" cy="12" r="3"/><circle cx="16" cy="12" r="2"/><path d="M6 18v3M10 18v3"/>',
+  ram: '<rect x="2" y="7" width="20" height="10" rx="1"/><path d="M6 11v2M10 11v2M14 11v2M18 11v2M5 17v3M19 17v3"/>',
+  vol: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+  volmute: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>',
+  volup: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 12h5M19.5 9.5v5"/>',
+  voldown: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 12h5"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/>',
+  micoff: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8M3 3l18 18"/>',
+  prev: '<path d="M19 5L9 12l10 7zM5 5v14"/>',
+  play: '<path d="M7 5l12 7-12 7z"/>',
+  next: '<path d="M5 5l10 7-10 7zM19 5v14"/>',
+  discord: '<path d="M7 7c3-1.5 7-1.5 10 0M7 17c3 1.5 7 1.5 10 0M6 7c-2 3-2.5 6-2 10 1.5 1.2 3 2 5 2l1-2M18 7c2 3 2.5 6 2 10-1.5 1.2-3 2-5 2l-1-2"/><circle cx="9.5" cy="12.5" r="1.2"/><circle cx="14.5" cy="12.5" r="1.2"/>',
+  folder: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  terminal: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 9l3 3-3 3M12 15h6"/>',
+  steam: '<circle cx="12" cy="12" r="9"/><circle cx="15" cy="10" r="2.5"/><circle cx="9" cy="15" r="1.8"/><path d="M10.6 14l2.6-2.2"/>',
+  sword: '<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/>',
+  charge: '<path d="M4 12h12M12 6l6 6-6 6"/><path d="M4 7l3 5-3 5"/>',
+  advance: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  follow: '<circle cx="12" cy="6" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3"/>',
+  flag: '<path d="M5 22V3M5 4h12l-3 4 3 4H5"/>',
+  fallback: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  bow: '<path d="M5 3c8 3 11 8 11 16M5 3v16h11M3 21l18-18M17 3h4v4"/>',
+  horse: '<path d="M6 21l2-7-3-3 4-6 4 1 5 4-2 3-3-1-1 9"/>',
+  face: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+  ai: '<rect x="5" y="7" width="14" height="12" rx="2"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>',
+  people: '<circle cx="9" cy="7" r="3"/><circle cx="17" cy="8" r="2.5"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M15 21v-2a4 4 0 0 1 6-3.5"/>',
+  bag: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
+  person: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>',
+  banner: '<path d="M6 3h12v16l-6-4-6 4z"/>',
+  crown: '<path d="M3 18h18L19 7l-4 4-3-6-3 6-4-4z"/>',
+  scroll: '<path d="M7 4h11v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1h10v1a2 2 0 0 0 2 2M7 4a2 2 0 0 0-2 2v11M10 8h5M10 12h5"/>',
+  gamepad: '<path d="M6 9h12a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L15 14H9l-1.6 1.8A3 3 0 0 1 2 14v-1a4 4 0 0 1 4-4z"/><path d="M7 11v3M5.5 12.5h3M15 12h.01M17.5 13h.01"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M15 9a3 3 0 0 0-3-1.5c-1.7 0-3 .9-3 2.2 0 2.9 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2a3 3 0 0 1-3-1.5M12 6v1.5M12 16.5V18"/>',
+  home: '<path d="M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5"/>',
+  tree: '<circle cx="12" cy="4" r="2"/><circle cx="5" cy="13" r="2"/><circle cx="19" cy="13" r="2"/><circle cx="12" cy="20" r="2"/><path d="M11 6l-5 5M13 6l5 5M6.5 14.5l4.5 4M17.5 14.5l-4.5 4M12 6v12"/>',
+  map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>',
+  flask: '<path d="M9 2h6M10 2v6L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-10V2M7.5 14h9"/>',
+  swap: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+  leave: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
+  app: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12h6M12 9v6"/>',
+  power: '<path d="M12 2v10"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>',
+  light: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  door: '<path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17M3 21h18"/><circle cx="15" cy="12" r="1"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>',
+  camera: '<path d="M3 8a2 2 0 0 1 2-2h2l2-3h6l2 3h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="4"/>',
+  chat: '<path d="M4 4h16v12H8l-4 4z"/><path d="M8 9h8M8 12h5"/>',
+  heal: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 7v10M7 12h10"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  reload: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+  jump: '<path d="M12 20V5M6 11l6-6 6 6"/><path d="M4 21h16"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 15A8 8 0 1 1 9 4a7 7 0 0 0 11 11z"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z"/>',
+  rain: '<path d="M7 15h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 15z"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>',
+  snow: '<path d="M7 15h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 15z"/><path d="M8 19h.01M12 21h.01M16 19h.01M10 22h.01M14 18h.01"/>',
+  storm: '<path d="M7 15h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 15z"/><path d="M13 15l-2 4h3l-2 4"/>',
+  fog: '<path d="M4 9h16M2 13h20M5 17h14"/>',
+};
+function icon(el, name) { el.innerHTML = '<svg viewBox="0 0 24 24">' + (ICONS[name] || ICONS.app) + '</svg>'; }
+function drawIcons(root) { (root || document).querySelectorAll('[data-ico]').forEach(e => icon(e, e.dataset.ico)); }
+// WMO weather codes (open-meteo) -> icon + words
+function wmo(code, day) {
+  if (code === 0) return [day ? 'sun' : 'moon', 'Clear'];
+  if (code <= 2) return [day ? 'sun' : 'moon', 'Partly cloudy'];
+  if (code === 3) return ['cloud', 'Overcast'];
+  if (code <= 48) return ['fog', 'Fog'];
+  if (code <= 67 || (code >= 80 && code <= 82)) return ['rain', code <= 57 ? 'Drizzle' : 'Rain'];
+  if (code <= 77 || code === 85 || code === 86) return ['snow', 'Snow'];
+  return ['storm', 'Thunderstorm'];
+}
+
+  </script>
+  <script>
+  var KIND = 'clock', HELPER = false, DESIGN = [800,560,640];
+
+'use strict';
+// Edge Board iCUE widget. Settings come from iCUE as global variables (the meta tags above).
+function g(name, def) { try { var v = window[name]; return (v === undefined || v === null || v === '') ? def : v; } catch (e) { return def; } }
+function $(id) { return document.getElementById(id); }
+// fit the design size into iCUE's slot (small, wide, full...): scale by height, let the width follow
+// DESIGN = [width, height, narrowest width it still fits]. Tiles in a wide, short slot switch to a side-by-side layout.
+function fit() {
+  var wide = /^(cpu|gpu|system)$/.test(KIND) && innerWidth / innerHeight > 1.7;
+  document.body.classList.toggle('wide', wide);
+  var h = wide ? 330 : DESIGN[1], minW = wide ? 620 : DESIGN[2];
+  var z = Math.max(0.2, Math.min(3, innerHeight / h, innerWidth / minW));
+  document.documentElement.style.zoom = z; }
+function look() { var r = document.documentElement.style; r.setProperty('--accent', g('accent', '#ff8a1f')); r.setProperty('--fg', g('textColor', '#ffffff'));
+  r.setProperty('--tile', g('tileColor', '#0d0d0d')); r.setProperty('--bg', g('background', '#000000')); }
+function two(n) { return (n < 10 ? '0' : '') + n; }
+function tickClock() {
+  if (!$('clock')) return; var d = new Date(), h24 = g('use24h', false), h = d.getHours();
+  $('clock').firstChild.nodeValue = (h24 ? two(h) : (h % 12 || 12)) + ':' + two(d.getMinutes());
+  $('secs').textContent = g('showSeconds', true) ? ':' + two(d.getSeconds()) : ''; $('ampm').textContent = h24 ? '' : (h < 12 ? 'AM' : 'PM');
+  $('date').classList.toggle('hidden', !g('showDate', true));
+  $('dow').textContent = d.toLocaleDateString('en-US', { weekday: 'long' }); $('day').textContent = d.getDate();
+  $('mon').textContent = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+// ---- weather (open-meteo.com, free, no account; only the town's coordinates are sent)
+var wxKey = '', wxAt = 0;
+function wmo(c, day) { if (c === 0 || c <= 2) return [day ? 'sun' : 'moon', c === 0 ? 'Clear' : 'Partly cloudy']; if (c === 3) return ['cloud', 'Overcast']; if (c <= 48) return ['fog', 'Fog'];
+  if (c <= 67 || (c >= 80 && c <= 82)) return ['rain', c <= 57 ? 'Drizzle' : 'Rain']; if (c <= 77 || c === 85 || c === 86) return ['snow', 'Snow']; return ['storm', 'Thunderstorm']; }
+function weather(force) {
+  if (!$('weather')) return; $('weather').classList.toggle('hidden', !g('showWeather', true));
+  var town = String(g('town', '')).trim(), units = g('units', 'F'), key = town + '|' + units;
+  if (!town) { $('wx-desc').textContent = "Set your town in this widget's settings"; return; }
+  if (!force && key === wxKey && Date.now() - wxAt < 15 * 60e3) return; wxKey = key; wxAt = Date.now();
+  fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(town)).then(function (r) { return r.json(); }).then(function (geo) {
+    var p = geo.results && geo.results[0]; if (!p) { $('wx-desc').textContent = 'Town not found: ' + town; return; }
+    return fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.latitude + '&longitude=' + p.longitude + '&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3' +
+      (units === 'F' ? '&temperature_unit=fahrenheit' : '')).then(function (r) { return r.json(); }).then(function (d) {
+      var c = d.current, w = wmo(c.weather_code, c.is_day); $('wx-ico').dataset.ico = w[0]; drawIcons($('weather'));
+      $('wx-temp').textContent = Math.round(c.temperature_2m) + '°'; $('wx-desc').textContent = w[1] + ' · ' + p.name;
+      var days = $('wx-days'); days.innerHTML = '';
+      d.daily.time.slice(0, 3).forEach(function (t, i) { var e = document.createElement('div'); e.innerHTML = '<b></b><span></span>';
+        e.querySelector('b').textContent = Math.round(d.daily.temperature_2m_max[i]) + '° / ' + Math.round(d.daily.temperature_2m_min[i]) + '°';
+        e.querySelector('span').textContent = i === 0 ? 'Today' : new Date(t + 'T12:00').toLocaleDateString('en-US', { weekday: 'short' }); days.appendChild(e); });
+    });
+  }).catch(function () { $('wx-desc').textContent = 'Weather not reachable'; wxKey = ''; });
+}
+// ---- iCUE's own sensors (Sensors plugin): our own small request helper (requestId + asyncResponse, as Corsair documents)
+var SP = null, reqN = 1, waiting = {};
+function sensorsUp() { SP = window.plugins && window.plugins.Sensorsdataprovider; if (!SP) return;
+  SP.asyncResponse.connect(function (id, v) { var cb = waiting[id]; if (cb) { delete waiting[id]; cb(v); } }); readSensors(); }
+function ask(method, sid, cb) { if (!SP || !sid) return cb(null); var id = reqN++; waiting[id] = cb; setTimeout(function () { if (waiting[id]) { delete waiting[id]; cb(null); } }, 4000);
+  try { SP[method](id, sid); } catch (e) { delete waiting[id]; cb(null); } }
+function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isNaN(n) ? null : n; }
+function show(id, sid, unitId) { ask('getSensorValue', sid, function (v) { var n = num(v); if ($(id)) $(id).textContent = n == null ? '--' : Math.round(n);
+  if (unitId) ask('getSensorUnits', sid, function (u) { if ($(unitId) && u) $(unitId).textContent = String(u).replace(/^C$/, '°C').replace(/^F$/, '°F'); }); }); }
+function readSensors() {   // without iCUE, ask() answers null: labels and layout still show
+  if (KIND === 'cpu' || KIND === 'gpu') {
+    var tid = g(KIND === 'cpu' ? 'cpuTemp' : 'gpuTemp', ''), lid = g(KIND === 'cpu' ? 'cpuLoad' : 'gpuLoad', '');
+    show('t', tid, 'tu');
+    ask('getSensorValue', lid, function (v) { var n = num(v); $('load').textContent = n == null ? '--%' : Math.round(n) + '%'; $('bar').style.width = Math.max(0, Math.min(100, n || 0)) + '%'; });
+  }
+  if (KIND === 'cpu') { var c1 = g('ccd1', ''), c2 = g('ccd2', ''); $('ccdrow').classList.toggle('hidden', !c1 && !c2);
+    ask('getSensorValue', c1, function (a) { ask('getSensorValue', c2, function (b) { var x = num(a), y = num(b); $('ccd').textContent = (x == null ? '--' : Math.round(x) + '°') + ' / ' + (y == null ? '--' : Math.round(y) + '°'); }); }); }
+  if (KIND === 'gpu') { var xs = g('gpuExtra', ''); $('xrow').classList.toggle('hidden', !xs);
+    if (xs) { ask('getSensorName', xs, function (n) { $('xl').textContent = n || 'Extra'; }); ask('getSensorValue', xs, function (v) { ask('getSensorUnits', xs, function (u) { var n = num(v); $('xv').textContent = n == null ? '--' : Math.round(n) + ' ' + (u || ''); }); }); } }
+  if (KIND === 'system') { $('title').textContent = g('sysTitle', 'System');
+    [1, 2, 3].forEach(function (i) { var sid = g('sys' + i, ''); $('r' + i).classList.toggle('hidden', !sid); $('l' + i).textContent = g('sys' + i + 'Label', ['', 'RAM temp', 'SSD temp', ''][i]);
+      if (sid) ask('getSensorValue', sid, function (v) { ask('getSensorUnits', sid, function (u) { var n = num(v); $('v' + i).textContent = n == null ? '--' : Math.round(n) + (u === 'C' ? '°C' : u === 'F' ? '°F' : ' ' + (u || '')); }); }); }); }
+}
+// ---- iCUE's own FPS reading (FPS plugin)
+var FP = null;
+function fpsUp() { FP = window.plugins && window.plugins.Fpsdataprovider; if (!FP) return;
+  FP.asyncResponse.connect(function (id, v) { var cb = waiting[id]; if (cb) { delete waiting[id]; cb(v); } }); readFps(); }
+function readFps() { if (!FP || !$('fps')) return; if (!g('showFps', true)) { $('fps').classList.add('hidden'); return; }
+  var id = reqN++; waiting[id] = function (v) { var n = num(v); $('fps').classList.toggle('hidden', !(n > 0)); if (n > 0) $('fpsv').textContent = Math.round(n); };
+  try { FP.getCurrentFps(id); } catch (e) { delete waiting[id]; } }
+function apply() { look(); fit(); drawIcons(); tickClock(); if (typeof weather === 'function') weather(false); if (typeof buildButtons === 'function') buildButtons(); readSensors(); readFps(); }
+icueEvents = { onICUEInitialized: apply, onDataUpdated: apply };
+pluginSensorsdataproviderEvents = { onInitialized: sensorsUp };
+pluginFpsdataproviderEvents = { onInitialized: fpsUp };
+addEventListener('resize', fit);
+setInterval(tickClock, 1000); if (typeof weather === 'function') setInterval(function () { weather(false); }, 60e3); setInterval(readSensors, 2000); setInterval(readFps, 1000);
+if (HELPER) { setInterval(function () { call('status'); }, 1500); call('status'); }
+if (typeof pluginSensorsdataprovider_initialized !== 'undefined' && pluginSensorsdataprovider_initialized) sensorsUp();
+if (typeof pluginFpsdataprovider_initialized !== 'undefined' && pluginFpsdataprovider_initialized) fpsUp();
+apply();
+
+  </script>
+</body>
+</html>

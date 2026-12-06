@@ -1,0 +1,40 @@
+{
+  "name": "icuewidget-cli",
+  "version": "0.5.2",
+  "description": "Create, validate, update, and package CORSAIR iCUE widgets.",
+  "keywords": [
+    "corsair",
+    "icue",
+    "widget",
+    "cli"
+  ],
+  "homepage": "https://github.com/Corsair-Labs/icuewidget-cli#readme",
+  "bugs": {
+    "url": "https://github.com/Corsair-Labs/icuewidget-cli/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Corsair-Labs/icuewidget-cli.git"
+  },
+  "license": "Apache-2.0",
+  "author": "CORSAIR",
+  "type": "module",
+  "bin": {
+    "icuewidget": "node-bin/icuewidget.js"
+  },
+  "files": [
+    "node-bin/",
+    "src-node/"
+  ],
+  "scripts": {
+    "test": "node --test test-node/*.test.js",
+    "pack:check": "npm pack --dry-run",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

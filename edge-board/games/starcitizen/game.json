@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "id": "starcitizen",
+  "builtin": "starcitizen",
+  "name": "Star Citizen",
+  "version": "1.0",
+  "author": "Edge Board",
+  "description": "The SC Edge MFD panel (its own package): live ship data, keybind buttons, auto pages.",
+  "process": "StarCitizen.exe",
+  "auto_open": true,
+  "panel": {
+    "type": "url",
+    "url": "http://127.0.0.1:29430/"
+  }
+}

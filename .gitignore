@@ -1,0 +1,20 @@
+# personal settings and run-time files (never published)
+config.json
+discord.env
+user.cfg
+custom.json
+*.log
+cache/
+data/
+UserData/
+# bundled Node.js and built zips go in Releases, not the repo
+runtime/
+*.zip
+# Star Citizen art: copied/downloaded by setup on each player's PC
+sc-edge-mfd/icons/raw/
+sc-edge-mfd/icons/raw-game/
+sc-edge-mfd/icons/ships/
+# test output and backups
+tests/shots/
+tests/fake/
+*.bak-*

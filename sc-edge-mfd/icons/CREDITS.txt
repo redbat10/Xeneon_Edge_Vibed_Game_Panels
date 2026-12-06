@@ -1,0 +1,20 @@
+Star Citizen icons and manufacturer badges: Cloud Imperium Games, via The Star Citizen Wikis star-citizen-assets repository.
+Status, HUD and common UI icons (names starting g-): Cloud Imperium Games, copied from the game's own Data.p4k (Data/UI/Textures/Vector).
+Used privately and non-commercially under the RSI fan policy.
+
+gi-lungs: "lungs" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/lungs.svg)
+gi-gas-mask: "gas-mask" by lorc, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/lorc/gas-mask.svg)
+gi-heart-plus: "heart-plus" by zeromancer, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/zeromancer/heart-plus.svg)
+gi-health-normal: "health-normal" by sbed, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/sbed/health-normal.svg)
+gi-heart-beats: "heart-beats" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/heart-beats.svg)
+gi-meal: "meal" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/meal.svg)
+gi-water-drop: "water-drop" by sbed, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/sbed/water-drop.svg)
+gi-water-bottle: "water-bottle" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/water-bottle.svg)
+gi-thermometer-scale: "thermometer-scale" by lorc, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/lorc/thermometer-scale.svg)
+gi-thermometer-hot: "thermometer-hot" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/thermometer-hot.svg)
+gi-thermometer-cold: "thermometer-cold" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/thermometer-cold.svg)
+gi-radioactive: "radioactive" by lorc, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/lorc/radioactive.svg)
+gi-beer-stein: "beer-stein" by lorc, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/lorc/beer-stein.svg)
+gi-visored-helm: "visored-helm" by lorc, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/lorc/visored-helm.svg)
+gi-air-zigzag: "air-zigzag" by lorc, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/lorc/air-zigzag.svg)
+gi-weight-lifting-up: "weight-lifting-up" by delapouite, game-icons.net, CC BY 3.0 (https://raw.githubusercontent.com/game-icons/icons/master/delapouite/weight-lifting-up.svg)

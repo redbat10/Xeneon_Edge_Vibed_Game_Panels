@@ -1,0 +1,14 @@
+Edge Board - credits and licences
+
+Edge Board              MIT licence (LICENSE). Free fan project; not affiliated with Corsair, Elgato, Discord or any game maker.
+Line icons (icons.js)   drawn for Edge Board, MIT.
+Node.js (runtime\)      MIT licence, see runtime\LICENSE. https://nodejs.org
+Weather                 Open-Meteo (https://open-meteo.com), free, no account. Data CC BY 4.0. Only your town's coordinates are sent.
+Game icons on cards     taken from each game's own .exe on your PC (never shipped).
+Star Citizen            the built-in Star Citizen card shows the separate SC Edge MFD package (unofficial fan project,
+                        not affiliated with Cloud Imperium Games). Star Citizen is a trademark of Cloud Imperium Rights LLC.
+Temperatures            optional: LibreHardwareMonitor (MPL 2.0, https://github.com/LibreHardwareMonitor/LibreHardwareMonitor),
+                        installed by you, not included.
+iCUE widget packer      vendor\icuewidget-cli, Apache-2.0 (see its LICENSE). iCUE is Corsair's; our widgets use only its documented widget API.
+PresentMon              optional, Intel, MIT licence (https://github.com/GameTechDev/PresentMon), downloaded only if you choose it.
+HWiNFO                  optional, REALiX s.r.o., free for personal use (https://www.hwinfo.com), installed only if you choose it.

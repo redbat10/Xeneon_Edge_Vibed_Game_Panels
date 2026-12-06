@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edge Board game panels</title>
+<link rel="stylesheet" href="board.css">
+<style>
+  html, body { overflow: auto; user-select: text; -webkit-user-select: text; touch-action: auto; height: auto; }
+  body { padding: 24px 32px; display: block; max-width: 1200px; }
+  h1 { font-size: 30px; margin-bottom: 4px; } h1 span { color: var(--accent); }
+  h3 { font-size: 20px; margin: 22px 0 10px; color: var(--accent); }
+  p.note { color: var(--dim); font-size: 15px; margin-bottom: 8px; line-height: 1.4; }
+  .btn { min-width: 0; height: 40px; padding: 0 16px; font-size: 16px; display: inline-flex; flex-direction: row; cursor: pointer; gap: 8px; }
+  .btn.primary { background: var(--accent); color: #000; } .btn.danger { background: #3a0d0d; }
+  .btn .ico { width: 22px; height: 22px; } .btn.primary .ico { color: #000; }
+  .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; height: auto; background: none; overflow: visible; }
+  .card { background: var(--tile); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 10px 0; }
+  .game { display: grid; grid-template-columns: 72px 1fr auto; gap: 16px; align-items: center; }
+  .game .gi { width: 72px; height: 72px; background: center / contain no-repeat; display: flex; align-items: center; justify-content: center; }
+  .game .gi .ico { width: 54px; height: 54px; }
+  .game h2 { font-size: 22px; } .game .meta { color: var(--dim); font-size: 14px; margin-top: 2px; }
+  .game .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .sw { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; margin-right: 16px; margin-top: 8px; cursor: pointer; }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+  input[type=text], input[type=number], select { -webkit-appearance: none; appearance: none; background: #111; color: #fff; border: 1px solid #333; border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 15px; }
+  input[type=color] { -webkit-appearance: none; width: 40px; height: 34px; border: 1px solid #333; border-radius: 8px; background: #111; padding: 3px; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+  option { background: #111; }
+  .warn { color: #ffb35c; } .bad { color: #ff6b5c; } .good { color: #3ddc6a; }
+  #pending .big { font-size: 22px; font-weight: 700; } #pending ul { margin: 8px 0 8px 22px; font-size: 15px; line-height: 1.5; }
+  .row2 { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 8px 0; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; } td, th { padding: 4px 4px; font-size: 14px; text-align: left; } th { color: var(--dim); font-weight: 600; }
+  td input[type=text] { width: 100%; } td.k { white-space: nowrap; } td.k input { width: 230px; }
+  .small { height: 34px; padding: 0 10px; font-size: 14px; }
+  #cap { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; font-size: 28px; z-index: 9; }
+  #cap b { color: var(--accent); font-size: 40px; min-height: 48px; }
+  .hidden { display: none !important; }
+  code { background: #161616; padding: 1px 6px; border-radius: 5px; }
+</style>
+</head>
+<body>
+  <h1>Edge Board <span>game panels</span></h1>
+  <p class="note">Each game gets a card in the Edge's Games menu. Its panel opens by itself when the game starts and goes back to the board when it closes.
+    Panels press keys in the game <b>only while that game is the window in front</b>, so a tap can never type into Discord or a browser.</p>
+  <div class="bar">
+    <button class="btn primary" id="pickzip"><span class="ico" data-ico="gamepad"></span>Install a game panel (.zip)…</button>
+    <button class="btn" id="pickdir">Install from a folder…</button>
+    <button class="btn" id="make">+ Make a new panel</button>
+    <span id="msg" class="warn"></span>
+  </div>
+
+  <div id="pending" class="card hidden"></div>
+
+  <div id="maker" class="card hidden">
+    <h3 id="mk-title" style="margin-top:0">Make a game panel</h3>
+    <p class="note">No code needed: give it a name, point it at the game, add buttons and the key each one presses (the same keys you'd press on your keyboard).
+      Use binds that are free in the game; a hold time is for "hold to…" binds.</p>
+    <div class="row2">Name <input type="text" id="mk-name" maxlength="40" placeholder="e.g. Elite Dangerous">
+      Id <input type="text" id="mk-id" maxlength="40" style="width:160px" placeholder="auto">
+      Columns <input type="number" id="mk-cols" min="2" max="12" value="6" style="width:70px"></div>
+    <div class="row2">Game program <input type="text" id="mk-proc" style="width:260px" placeholder="Game.exe">
+      <button class="btn small" id="mk-exe">Find the game's .exe…</button>
+      <span class="note" style="margin:0">Tip: the .exe that runs while you play (Task Manager › Details shows it).</span></div>
+    <div class="row2">Author <input type="text" id="mk-author" maxlength="60" placeholder="your name (shown when shared)">
+      Version <input type="text" id="mk-ver" maxlength="20" value="1.0" style="width:80px"></div>
+    <div class="row2" style="width:100%">Description <input type="text" id="mk-desc" maxlength="300" style="flex:1"></div>
+    <table><thead><tr><th>Label</th><th>Keys</th><th>Hold ms</th><th>Icon</th><th>Group (box)</th><th>Colour</th><th></th></tr></thead><tbody id="mk-rows"></tbody></table>
+    <div class="row2"><button class="btn small" id="mk-add">+ Add button</button></div>
+    <div class="row2"><button class="btn primary" id="mk-save">Save panel</button> <button class="btn" id="mk-cancel">Close</button>
+      <span id="mk-msg"></span></div>
+  </div>
+
+  <h3>Installed</h3>
+  <div id="list"></div>
+
+  <h3>Make your own (with code)</h3>
+  <p class="note">A game panel can also be your own web page with live info: see <a href="/help/game-panels" target="_blank" style="color:var(--accent)">GAME-PANELS.md</a>
+    (also in the Edge Board folder, with an example pack in <code>templates\example-pack</code>). It's written so you can hand it to an AI and ask for a panel.</p>
+
+  <div id="cap" class="hidden"><div>Press the keys for this button</div><b id="cap-keys"></b><div class="note">Release to keep · Esc to cancel</div></div>
+
+<script src="icons.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'x-eb': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json());
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICONS_LIST = Object.keys(ICONS).filter(k => !['sun', 'moon', 'cloud', 'rain', 'snow', 'storm', 'fog', 'vol', 'volmute', 'volup', 'voldown', 'micoff'].includes(k));
+let DATA = null;
+function say(t, cls) { $('msg').textContent = t; $('msg').className = cls || 'warn'; }
+const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const TYPE = { buttons: 'Button panel (no code)', page: 'Web page panel', url: 'Panel with its own program' };
+
+async function load() {
+  DATA = await post('/api/packs/list');
+  const box = $('list'); box.innerHTML = '';
+  for (const [id, g] of Object.entries(DATA.games)) {
+    const c = document.createElement('div'); c.className = 'card'; c.id = 'g-' + id;
+    c.innerHTML = '<div class="game"><div class="gi"></div><div><h2></h2><div class="meta"></div><div class="meta probs bad"></div></div><div class="acts"></div></div>' +
+      '<label class="sw"><input type="checkbox" class="en"> Show on the Edge</label><label class="sw"><input type="checkbox" class="ao"> Open by itself when the game starts</label>' +
+      '<label class="sw"><input type="checkbox" class="ip"> Use an iCUE profile for this game instead</label><div class="ipguide hidden"></div><div class="extra"></div>';
+    c.querySelector('h2').textContent = g.name + (g.builtin ? '  (built in)' : '');
+    c.querySelector('.meta').textContent = [TYPE[g.type] + (g.buttons != null ? ' · ' + g.buttons + ' buttons' : ''), 'watches ' + g.process, 'v' + g.version, g.author && 'by ' + g.author,
+      g.running ? 'RUNNING' : null].filter(Boolean).join(' · ');
+    c.querySelector('.probs').textContent = [g.missing].concat(g.problems || []).filter(Boolean).join(' · ');
+    const gi = c.querySelector('.gi'); if (g.icon) gi.style.backgroundImage = 'url(' + g.icon + '?' + Date.now() + ')'; else gi.innerHTML = '<span class="ico" data-ico="gamepad"></span>';
+    const acts = c.querySelector('.acts');
+    const add = (label, fn, cls) => { const b = document.createElement('button'); b.className = 'btn small ' + (cls || ''); b.textContent = label; b.onclick = fn; acts.appendChild(b); };
+    if (g.type === 'buttons') add('Edit', () => edit(id));
+    if (g.type !== 'url') add('Preview', () => open('http://127.0.0.1:29452/' + id + '/', '_blank'));
+    if (g.type === 'buttons') add('Export as iCUE widget', async () => { const r = await post('/api/packs/icue', { id });
+      say(r.ok ? 'Saved ' + r.file + '. Import it in iCUE: your XENEON EDGE › widgets › + › Import.' : 'Not exported: ' + r.why, r.ok ? 'good' : 'bad'); });
+    if (!g.builtin) add('Share…', async () => { const r = await post('/api/packs/export', { id }); say(r.ok ? 'Saved ' + r.file + ' (send that file to a friend)' : r.why, r.ok ? 'good' : 'bad'); });
+    if (!g.builtin) add('Remove', async () => { if (confirm('Remove the ' + g.name + ' panel?')) { await post('/api/packs/remove', { id }); load(); } }, 'danger');
+    if (g.builtin === 'starcitizen') {
+      c.querySelector('.extra').innerHTML = '<div class="row2">SC Edge MFD folder: <code></code> <span></span> <button class="btn small">Change…</button></div>';
+      c.querySelector('.extra code').textContent = DATA.sc_dir;
+      c.querySelector('.extra span').innerHTML = DATA.sc_found ? '<span class="good">found</span>' : '<span class="warn">not found: install the SC Edge MFD package, then pick its folder</span>';
+      c.querySelector('.extra button').onclick = async () => { const r = await post('/api/packs/scdir'); if (r.ok) load(); else say(r.why); };
+    }
+    const en = c.querySelector('.en'), ao = c.querySelector('.ao'), ip = c.querySelector('.ip'), guide = c.querySelector('.ipguide');
+    en.checked = g.enabled; ao.checked = g.auto_open || g.icue_profile; ip.checked = g.icue_profile; ao.disabled = g.icue_profile;
+    // iCUE profile instead: our panel never pops up for this game; iCUE switches to the profile linked to the game itself
+    const showGuide = async () => { guide.classList.toggle('hidden', !ip.checked); if (!ip.checked) return;
+      const ex = await post('/api/packs/exe', { id });
+      guide.innerHTML = '<div class="card" style="margin:8px 0 0"><b>Let iCUE switch for you</b><ol style="margin:6px 0 4px 22px;line-height:1.6;font-size:15px">' +
+        '<li>In iCUE, make a profile for ' + esc(g.name) + ' and put the widgets you want on its XENEON EDGE page' + (g.type === 'buttons' ? ' (<b>Export as iCUE widget</b> above gives you this panel as one)' : '') + '.</li>' +
+        '<li>In that profile\'s settings, <b>Linked App</b> › + › pick this file: <code class="exe"></code> <button class="btn small cp">Copy</button></li>' +
+        '<li>Done: iCUE switches to that profile when ' + esc(g.name) + ' is in front, and back when it isn\'t. The Edge Board stays out of the way for this game.</li></ol></div>';
+      guide.querySelector('.exe').textContent = ex.path || ('(the ' + (ex.process || g.process) + ' in your game folder; start the game once and reopen this page to see the full path)');
+      guide.querySelector('.cp').onclick = () => navigator.clipboard.writeText(ex.path || ex.process || g.process).then(() => say('Copied', 'good')); };
+    const save = () => { ao.disabled = ip.checked; post('/api/packs/game', { id, enabled: en.checked, auto_open: ao.checked, icue_profile: ip.checked }); showGuide(); };
+    en.onchange = ao.onchange = ip.onchange = save; showGuide();
+    box.appendChild(c);
+  }
+  drawIcons(box);
+  if (location.hash.length > 1) { const el = $('g-' + location.hash.slice(1)); if (el) { el.scrollIntoView(); el.style.outline = '2px solid var(--accent)'; }
+    if (DATA.games[location.hash.slice(1)] && DATA.games[location.hash.slice(1)].type === 'buttons' && $('maker').classList.contains('hidden')) edit(location.hash.slice(1)); }
+}
+
+// ---- install: Windows' Open dialog, then show exactly what the pack is and does before anything is copied
+async function pick(kind) {
+  say('Choose the pack in the window that just opened (it may be behind this one)…');
+  const r = await post('/api/packs/pick', { kind });
+  if (!r.ok) { say(r.why === 'cancelled' ? '' : 'Could not use that pack: ' + r.why, 'bad'); return; }
+  say(''); const p = r.pack, box = $('pending'); box.classList.remove('hidden');
+  const items = [
+    'Game: <b>' + esc(p.name) + '</b> v' + esc(p.version) + (p.author ? ' by ' + esc(p.author) : '') + (p.description ? '<br>' + esc(p.description) : ''),
+    'Kind: ' + TYPE[p.type] + (p.buttons != null ? ' (' + p.buttons + ' buttons)' : ''),
+    'Watches for <code>' + esc(p.process) + '</code> and presses keys only into that window while it is in front',
+    p.files + ' files, ' + kb(p.bytes) + ' · from <code>' + esc(p.from) + '</code>',
+  ];
+  if (p.runs) items.push('<span class="bad"><b>Runs a program on your PC:</b> <code>' + esc(p.runs) + '</code>. Only install this if you trust whoever made it.</span>');
+  else items.push('<span class="good">Runs no programs. Its page can only show itself and press keys in ' + esc(p.name) + '.</span>');
+  if (p.replaces) items.push('<span class="warn">Replaces the installed ' + esc(p.replaces) + '</span>');
+  box.innerHTML = '<div class="big">Install this game panel?</div><ul>' + items.map(i => '<li>' + i + '</li>').join('') + '</ul>' +
+    (p.problems.length ? '<p class="bad">Can\'t install, the pack has problems:<br>' + p.problems.map(esc).join('<br>') + '</p>' : '') +
+    '<div class="bar">' + (p.problems.length ? '' : '<button class="btn primary" id="inst">Install</button>') + '<button class="btn" id="nope">Cancel</button></div>';
+  $('nope').onclick = () => box.classList.add('hidden');
+  if ($('inst')) $('inst').onclick = async () => { const x = await post('/api/packs/install', { token: r.token }); box.classList.add('hidden');
+    say(x.ok ? p.name + ' installed: it\'s in the Games menu on the Edge now.' : 'Not installed: ' + x.why, x.ok ? 'good' : 'bad'); load(); };
+}
+$('pickzip').onclick = () => pick('zip'); $('pickdir').onclick = () => pick('folder');
+
+// ---- the panel maker (button panels)
+let editing = null;   // id being edited, or null for a new one
+function row(b = {}) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td><input type="text" class="l" maxlength="30"></td><td class="k"><input type="text" class="kk" placeholder="e.g. ControlLeft+KeyM"> <button class="btn small rec">Record</button></td>' +
+    '<td><input type="number" class="ms" min="30" max="1500" style="width:80px"></td><td><select class="ic"><option value="">(none)</option>' + ICONS_LIST.map(i => '<option>' + i + '</option>').join('') + '</select></td>' +
+    '<td><input type="text" class="gr" maxlength="30" style="width:120px"></td><td><input type="color" class="co"></td>' +
+    '<td style="white-space:nowrap"><button class="btn small up">▲</button> <button class="btn small dn">▼</button> <button class="btn small x">✕</button></td>';
+  tr.querySelector('.l').value = b.label || ''; tr.querySelector('.kk').value = b.keys || ''; tr.querySelector('.ms').value = b.ms || 100;
+  tr.querySelector('.ic').value = b.icon || ''; tr.querySelector('.gr').value = b.group || ''; tr.querySelector('.co').value = b.color || '#ff8a1f';
+  tr.querySelector('.co').dataset.set = b.color ? '1' : ''; tr.querySelector('.co').oninput = e => e.target.dataset.set = '1';
+  tr.querySelector('.x').onclick = () => tr.remove();
+  tr.querySelector('.up').onclick = () => tr.previousElementSibling && tr.parentNode.insertBefore(tr, tr.previousElementSibling);
+  tr.querySelector('.dn').onclick = () => tr.nextElementSibling && tr.parentNode.insertBefore(tr.nextElementSibling, tr);
+  tr.querySelector('.rec').onclick = () => record(tr.querySelector('.kk'));
+  $('mk-rows').appendChild(tr);
+}
+// record a key combo the way you'd press it (uses the browser's key names, which the board turns into game keys)
+function record(input) {
+  const held = new Set(); let combo = [];
+  const MOD = /^(Control|Shift|Alt)(Left|Right)$/;
+  const show = () => { $('cap-keys').textContent = combo.join(' + ') || '…'; };
+  const down = e => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape' && !held.size) return done(false);
+    if (!e.code || /^(Meta|OS)/.test(e.code)) return; held.add(e.code); const mods = [...held].filter(c => MOD.test(c)), keys = [...held].filter(c => !MOD.test(c));
+    combo = mods.concat(keys.slice(-1)); show(); };
+  const up = e => { e.preventDefault(); held.delete(e.code); if (!held.size && combo.length) done(true); };
+  const done = keep => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); $('cap').classList.add('hidden'); if (keep) input.value = combo.join('+'); };
+  combo = []; show(); $('cap').classList.remove('hidden'); addEventListener('keydown', down, true); addEventListener('keyup', up, true);
+}
+function openMaker(g) {
+  editing = g ? g.id : null; $('maker').classList.remove('hidden'); $('mk-title').textContent = g ? 'Edit ' + g.name : 'Make a game panel';
+  $('mk-name').value = g ? g.name : ''; $('mk-id').value = g ? g.id : ''; $('mk-id').disabled = !!g; $('mk-proc').value = g ? g.process : '';
+  $('mk-cols').value = g ? g.panel.columns : 6; $('mk-author').value = g ? g.author : ''; $('mk-ver').value = g ? g.version : '1.0'; $('mk-desc').value = g ? g.description : '';
+  $('mk-rows').innerHTML = ''; ((g && g.panel.buttons) || [{ label: 'Map', keys: 'KeyM', icon: 'map' }]).forEach(row);
+  $('mk-msg').textContent = ''; $('maker').scrollIntoView();
+}
+async function edit(id) { const r = await post('/api/packs/get', { id }); if (r.ok) openMaker(r.game); }
+$('make').onclick = () => openMaker(null);
+$('mk-cancel').onclick = () => $('maker').classList.add('hidden');
+$('mk-add').onclick = () => row({ ms: 100 });
+$('mk-name').oninput = () => { if (!editing) $('mk-id').placeholder = $('mk-name').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'auto'; };
+$('mk-exe').onclick = async () => { const r = await post('/api/packs/pickexe'); if (r.ok) { $('mk-proc').value = r.process; $('mk-proc').dataset.exe = r.path; } };
+$('mk-save').onclick = async () => {
+  const id = editing || $('mk-id').value.trim() || $('mk-id').placeholder;
+  const game = { format: 1, id, name: $('mk-name').value.trim(), process: $('mk-proc').value.trim(), version: $('mk-ver').value.trim() || '1.0',
+    author: $('mk-author').value.trim(), description: $('mk-desc').value.trim(), exe: $('mk-proc').dataset.exe || '',
+    panel: { type: 'buttons', columns: +$('mk-cols').value || 6, buttons: [...$('mk-rows').children].map(tr => ({
+      label: tr.querySelector('.l').value.trim(), keys: tr.querySelector('.kk').value.trim(), ms: +tr.querySelector('.ms').value || 100,
+      icon: tr.querySelector('.ic').value, group: tr.querySelector('.gr').value.trim(), color: tr.querySelector('.co').dataset.set ? tr.querySelector('.co').value : '' })).filter(b => b.label || b.keys) } };
+  const r = await post('/api/packs/save', { game, isNew: !editing });
+  if (r.ok) { editing = r.id; $('mk-id').value = r.id; $('mk-id').disabled = true; $('mk-msg').innerHTML = '<span class="good">Saved ✓ It\'s in the Games menu on the Edge.</span>'; load(); }
+  else $('mk-msg').innerHTML = '<span class="bad">' + (r.problems || [r.why]).map(esc).join('<br>') + '</span>';
+};
+drawIcons(); load();
+</script>
+</body>
+</html>
