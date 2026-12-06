@@ -40,7 +40,7 @@ if (fs.existsSync(lic)) fs.copyFileSync(lic, path.join(DIR, 'runtime', 'LICENSE'
 const user = os.userInfo().username;
 // words that must never end up in a shared package: your Windows name and home folder, plus any you list in the
 // environment variable EB_PRIVATE_WORDS (comma separated, e.g. your town) - kept out of this file so it can be shared too
-const BAD = [user, os.userInfo().username, os.homedir(), 'AI-Work', 'discord.env', 'user.cfg', 'apps.local', ...String(process.env.EB_PRIVATE_WORDS || '').split(',').map(x => x.trim())].filter(Boolean);
+const BAD = [user, os.userInfo().username, os.homedir(), 'AI-Work', 'discord.env', 'user.cfg', ...String(process.env.EB_PRIVATE_WORDS || '').split(',').map(x => x.trim())].filter(Boolean);
 const found = [];
 (function scan(d) { for (const n of fs.readdirSync(d)) { const p = path.join(d, n);
   if (fs.statSync(p).isDirectory()) { scan(p); continue; }

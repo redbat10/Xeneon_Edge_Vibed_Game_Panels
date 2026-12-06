@@ -3,7 +3,7 @@
   "id": "com.edgeboard.system",
   "name": "Edge Board - System",
   "description": "The Edge Board System tile: up to three readings of your choice (RAM temp, SSD temp...). Readings from iCUE. Needs nothing else installed. Free, public domain; not affiliated with Corsair.",
-  "version": "2.0.42848",
+  "version": "2.0.43090",
   "preview_icon": "resources/icon.svg",
   "min_framework_version": "1.0.0",
   "min_app_version": "5.47",
