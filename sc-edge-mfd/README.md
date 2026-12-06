@@ -91,6 +91,24 @@ spare keys for actions that have none, after backing up `actionmaps.xml`. Joysti
 Options › Keybindings › Control Profiles in game. **That replaces your keyboard binds**, so
 "Set up keys" is the gentler choice if you have your own.
 
+## Mining: ores where you are + RS table
+
+On the MINING page (and whenever you're in mining or scan mode, on any page) the side panel shows a **MINING** card:
+- the ores that spawn where you are, each with its rock signature (RS) and how likely it is there, coloured by rarity,
+  plus the ROC (4000) and hand-mining (3000) finds;
+- **RS TABLE**: every ore's signature for 1 to 6 rocks, so you can match the number on your scanner at a glance
+  (ores found where you are are marked ●).
+
+**Where you are:** tap the place name on the card and pick it. When the game starts sending your location in its
+telemetry (expected with 5.0), the card follows it by itself.
+
+**The data** comes from the Star Citizen Wiki's game-data dump (github.com/StarCitizenWiki/scunpacked-data), which is
+pulled from the game's own files every patch. It is Cloud Imperium's game data published by the Wiki, so it is **not
+included** in this package: the first time, tap **GET MINING DATA** on the card, and after a game patch tap
+**Update data** on the RS table page. It downloads two files (about 1.7 MB) from GitHub, only when you press the button,
+and keeps a small processed copy in `cache\mining-data.json`. The page shows which game version the data is from.
+Switch the card off in the customizer (side panel › Mining).
+
 ## Optional: Warchest button (MINING page)
 
 If you use **Elguapoes Warchest** (a separate Star Citizen mining tool), the Edge Board can show its window on the Edge.

@@ -21,6 +21,7 @@ const SC_DIR = require('./scdir').find(opt('sc-dir'));   // found automatically 
 const GAME_ADDR = opt('game', 'http://127.0.0.1:2942');
 const KEY_TARGET = (opt('key-target', 'StarCitizen') || '').toLowerCase(); // keys are only sent when this program is in front
 const HERE = __dirname;
+let MINING_BUSY = false;   // one mining-data download at a time
 const LOG = path.join(HERE, 'bridge.log');
 const SVC = '/sc.game.telemetry.v1.GameTelemetryService/';
 
@@ -534,6 +535,19 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && (url.pathname === '/editor' || url.pathname === '/editor.html')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(fs.readFileSync(path.join(HERE, 'editor.html')));
+  }
+  // mining data (RS table + ores per place): read the saved copy; update only when the user presses Update
+  if (req.method === 'GET' && url.pathname === '/api/mining') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify(require('./mining').load() || { missing: true }));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/mining/update') {
+    if (MINING_BUSY) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, message: 'already updating' })); }
+    MINING_BUSY = true;
+    require('./mining').update().then(r => { log('mining data updated', r.version, r.ores, 'ores', r.locations, 'places'); return r; },
+      e => { log('mining data update failed:', e.message); return { ok: false, message: e.message }; })
+      .then(r => { MINING_BUSY = false; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(r)); });
+    return;
   }
   if (req.method === 'GET' && url.pathname === '/api/custom') {
     ensureBindings();

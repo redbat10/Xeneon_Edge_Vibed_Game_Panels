@@ -7,7 +7,7 @@ const GRID = { cols: 24, rows: 16 };
 const BLOCKED = ['v_self_destruct', 'v_eject', 'v_emergency_exit'];
 const SIDE_CARDS = [['speed', 'Speed and heading'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['warnings', 'Warning lights'],
   ['weapons', 'Weapons (combat page)'], ['quantum', 'Quantum travel'], ['countermeasures', 'Countermeasures'], ['vitals', 'Vitals'],
-  ['environment', 'Environment / air'], ['location', 'Location'], ['contract', 'Tracked contract'], ['crimestat', 'CrimeStat']];
+  ['environment', 'Environment / air'], ['location', 'Location'], ['minerals', 'Mining: ores where you are + RS table (Mining page, mining/scan mode)'], ['contract', 'Tracked contract'], ['crimestat', 'CrimeStat']];
 const HEADER_ITEMS = [['server', 'Server FPS'], ['shard', 'Shard name'], ['fps', 'Your FPS'], ['ping', 'Ping'], ['temps', 'CPU / GPU temperatures (from the Edge Board)'], ['power', 'Power draw: CPU + GPU together (from the Edge Board)'], ['sub', 'Mode / seat line']];
 const STATES = [['ON_FOOT', 'On foot / EVA'], ['SEATED', 'Seated, no mode'], ['FLIGHT', 'Flight'], ['COMBAT', 'Combat (guns)'], ['MISSILE', 'Missiles'],
   ['TURRET', 'Turret'], ['MINING', 'Mining'], ['SALVAGE', 'Salvage'], ['SCANNING', 'Scanning'], ['QUANTUM_NAVIGATION', 'Quantum navigation'], ['REFUEL', 'Refuelling']];

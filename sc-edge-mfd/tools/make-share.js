@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), { execFileSync } = require('ch
 const SRC = path.join(__dirname, '..');
 const OUT_ROOT = process.argv[2] || path.join(SRC, '..', 'SC-Edge-MFD-Share');
 const OUT = path.join(OUT_ROOT, 'SC-Edge-MFD');
-const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js',
+const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js', 'mining.js',
   'mfd.html', 'editor.html', 'mock-actions.json', 'mfd-host.ps1', 'cursor-swap.ps1', 'cursor-swap.vbs', 'open-customizer.ps1', 'open-customizer.vbs',
   'launch-rsi-with-mfd.vbs', 'start-panel.vbs', 'start-panel.cmd', 'customizer.cmd', 'SETUP.cmd', 'setup.ps1',
   'README.md', 'HOW-IT-WORKS.md', 'LICENSE', 'NOTICE.md',

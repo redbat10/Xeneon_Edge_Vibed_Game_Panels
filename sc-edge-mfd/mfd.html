@@ -109,6 +109,22 @@
 
   /* status side */
   #side { border-left: 1px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 7px; background: linear-gradient(270deg, #071018, #05090d); min-width: 0; }
+  .mine .row { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; line-height: 1.35; }
+  .mine .row .rs { color: var(--dim); font-variant-numeric: tabular-nums; } .mine .row b { font-weight: 600; }
+  .mine .t-L { color: #ffcf4a; } .mine .t-E { color: #c58bff; } .mine .t-R { color: #5fb4ff; } .mine .t-U { color: #7fe08a; } .mine .t-C { color: var(--hi); }
+  .mine .mbtns { display: flex; gap: 6px; margin-top: 6px; } .mine .mb { flex: 1; text-align: center; border: 1px solid var(--acc); border-radius: 5px; padding: 9px 4px; font-size: 12px; font-weight: 700; letter-spacing: .14em; color: #041018; background: var(--acc); }
+  .mine .mb:active { background: var(--line); } .mine h4 .pl { color: var(--acc); cursor: pointer; }
+  .mview { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
+  .mview .top { display: flex; gap: 8px; align-items: center; } .mview .top .btn { width: 120px; height: 46px; flex: none; }
+  .mview .src { color: var(--dim); font-size: 11px; flex: 1; text-align: right; }
+  .rstab { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .rstab th { color: var(--dim); font-weight: 600; font-size: 10px; letter-spacing: .15em; text-align: right; padding: 1px 6px; }
+  .rstab td { text-align: right; padding: 1px 6px; border-top: 1px solid rgba(255,255,255,.05); color: var(--hi); }
+  .rstab td:first-child, .rstab th:first-child { text-align: left; } .rstab tr.here td { background: rgba(120,200,255,.08); } .rstab tr.here td:first-child::after { content: ' ●'; color: var(--acc); font-size: 9px; }
+  .rscols { display: flex; gap: 14px; flex: 1; min-height: 0; } .rscols > div { flex: 1; }
+  .locgrid { display: flex; flex-direction: column; gap: 8px; overflow: hidden; } .locgrid h5 { margin: 0; color: var(--dim); font-size: 10px; letter-spacing: .22em; }
+  .locgrid .ls { display: flex; flex-wrap: wrap; gap: 5px; } .locgrid .lb { border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; font-size: 13px; color: var(--hi); }
+  .locgrid .lb.on { border-color: var(--acc); color: var(--acc); } .locgrid .lb:active { background: var(--line); }
   .card { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: var(--panel); }
   .card h4 { margin: 0 0 5px; font-size: 10px; letter-spacing: .22em; color: var(--dim); font-weight: 600; display: flex; justify-content: space-between; }
   .row { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 3px 0; }
@@ -265,6 +281,7 @@ function curPage() { return LAYOUT.find(x => x.id === page && !x.hidden) || LAYO
 function renderPage() {
   const p = curPage(); if (!p) return;
   page = p.id; $('pageName').textContent = p.label;
+  if (mineView) { renderMineView(); return; }
   if (openFolder && openFolder.page === p.id && openFolder.view === (p.kind === 'ship' ? shipView : '')) {
     const t = pageTiles(p)[openFolder.i]; if (t && t.t === 'folder') { renderFolder(p, t, openFolder.i); return; }
   }
@@ -519,6 +536,90 @@ function updateLit() {
   });
 }
 
+// ---------------- mining: ores here + RS table (data: Star Citizen Wiki game-data dump, fetched with Update) ----------------
+var MINE = null, mineView = null, mineBusy = '';
+const MINE_KEY = 'mfd.minePlace';
+async function loadMine() { try { MINE = await (await fetch('/api/mining', { cache: 'no-store' })).json(); } catch { MINE = null; } if (mineView) renderPage(); }
+async function updateMine() {
+  if (mineBusy) return; mineBusy = 'Downloading mining data…'; renderSide(); if (mineView) renderPage();
+  let r; try { r = await (await fetch('/api/mining/update', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{}' })).json(); } catch (e) { r = { ok: false, message: String(e) }; }
+  mineBusy = ''; toast(r.ok ? 'Mining data: game ' + r.version + ' (' + r.ores + ' ores, ' + r.locations + ' places)' : 'Mining data update failed: ' + r.message, !r.ok);
+  await loadMine(); renderSide();
+}
+function mineWanted(ast) {
+  const op = E(ast && ast.operator_mode, 'ACTOR_OPERATOR_MODE_');
+  return page === 'mining' || op === 'MINING' || op === 'SCANNING' || !!mineView;
+}
+// where you are: the game's location (deepest match first), else the place you picked
+function minePlace(loc) {
+  if (!MINE || !MINE.locations) return null;
+  for (const n of (loc || []).slice().reverse()) { const m = MINE.locations.find(l => l.names.some(x => x.toLowerCase() === String(n).toLowerCase()));
+    if (m) return { p: m, auto: true }; }
+  const id = localStorage.getItem(MINE_KEY); const m = id && MINE.locations.find(l => l.id === id);
+  return m ? { p: m, auto: false } : null;
+}
+const oreInfo = n => MINE && MINE.ores.find(o => o.name === n) || {};
+const tierCls = t => t ? 't-' + t[0] : 't-C';
+function mineCard(loc) {
+  if (mineBusy) return `<div class="card mine"><h4>MINING</h4><div class="small">${mineBusy}</div></div>`;
+  if (!MINE || MINE.missing) return `<div class="card mine"><h4>MINING</h4><div class="small">No mining data on this PC yet. It comes from the Star Citizen Wiki (game files, updated each patch).</div>
+    <div class="mbtns"><div class="mb" data-mine="update">GET MINING DATA</div></div></div>`;
+  const pl = minePlace(loc);
+  const head = `<h4>MINING <span class="pl" data-mine="pick">${pl ? esc(pl.p.label) + (pl.auto ? '' : ' ▾') : 'PICK PLACE ▾'}</span></h4>`;
+  let body = '';
+  if (pl) {
+    const ship = (pl.p.ship || []).slice(0, 7);
+    body = ship.map(x => { const o = oreInfo(x.ore); return `<div class="row"><b class="${tierCls(o.tier)}">${esc(x.ore)}</b><span class="rs">${o.sig || ''} · ${x.pct}%</span></div>`; }).join('');
+    const sub = (k, t) => pl.p[k] ? `<div class="small" style="margin-top:3px">${t}: ${pl.p[k].map(x => esc(x.ore) + ' ' + x.pct + '%').join(', ')}</div>` : '';
+    body += sub('roc', 'ROC 4000') + sub('fps', 'HAND 3000');
+    if (!ship.length && !pl.p.roc && !pl.p.fps) body = '<div class="small">No mineables listed here.</div>';
+  } else body = '<div class="small">Tap PICK PLACE to see the ores where you are. Once the game sends your location (5.0), this fills in by itself.</div>';
+  return `<div class="card mine">${head}${body}<div class="mbtns"><div class="mb" data-mine="rs">RS TABLE</div></div></div>`;
+}
+function mineGo(v) { mineView = v; manualUntil = Date.now() + 120000; renderPage(); renderSide(); }
+function renderMineView() {
+  const loc = (S.actor && S.actor.state && S.actor.state.location && S.actor.state.location.hierarchy || []).map(x => x.display_name);
+  const pl = minePlace(loc), here = new Set(pl ? ['ship', 'roc', 'fps'].flatMap(k => (pl.p[k] || []).map(x => x.ore)) : []);
+  const src = MINE && !MINE.missing ? `Data: game ${esc(MINE.version)} · Star Citizen Wiki · fetched ${String(MINE.fetched || '').slice(0, 10)}` : 'No mining data yet';
+  const top = `<div class="top"><div class="btn back" data-mine="back"><i class="ico">${icon('prev')}</i><span class="lbl">Back</span></div>
+    <div class="btn" data-mine="update"><i class="ico">${icon('swap')}</i><span class="lbl">${mineBusy ? 'Updating…' : 'Update data'}</span></div><div class="src">${src}</div></div>`;
+  let h = '';
+  if (mineView === 'rs') {
+    $('pageName').textContent = 'MINING › RS TABLE';
+    const N = [1, 2, 3, 4, 5, 6];
+    const rows = list => list.map(o => `<tr class="${here.has(o.name) ? 'here' : ''}"><td class="${tierCls(o.tier)}">${esc(o.name)}</td>${N.map(n => `<td>${o.sig * n}</td>`).join('')}</tr>`).join('');
+    const ship = MINE && MINE.ores ? MINE.ores.filter(o => o.kind === 'ship') : [];
+    const half = Math.ceil(ship.length / 2), th = `<tr><th>ORE</th>${N.map(n => `<th>×${n}</th>`).join('')}</tr>`;
+    const grp = k => MINE && MINE.ores ? MINE.ores.filter(o => o.kind === k) : [];
+    const small = (k, t) => { const g = grp(k); if (!g.length) return ''; const s0 = g[0].sig;
+      return `<tr><td>${t}: ${g.map(o => `<span class="${here.has(o.name) ? 't-L' : ''}">${esc(o.name)}</span>`).join(', ')}</td>${N.map(n => `<td>${s0 * n}</td>`).join('')}</tr>`; };
+    h = `<div class="mview mine">${top}<div class="rscols"><div><table class="rstab">${th}${rows(ship.slice(0, half))}</table></div>
+      <div><table class="rstab">${th}${rows(ship.slice(half))}${small('roc', 'ROC')}${small('fps', 'HAND')}</table></div></div>
+      <div class="small">The scanner shows the signature of one rock times the rocks in the cluster. ● = found where you are${pl ? ' (' + esc(pl.p.label) + ')' : ''}. Ship ores are coloured by rarity.</div></div>`;
+  } else {
+    $('pageName').textContent = 'MINING › WHERE ARE YOU?';
+    const cur = pl && !pl.auto ? pl.p.id : localStorage.getItem(MINE_KEY);
+    const places = MINE && MINE.locations ? MINE.locations.filter(l => l.type !== 'cave') : [];
+    const sys = [...new Set(places.map(l => l.system))];
+    h = `<div class="mview">${top}<div class="locgrid">${sys.map(sy => `<div><h5>${esc(sy.toUpperCase())}</h5><div class="ls">${places.filter(l => l.system === sy)
+      .map(l => `<div class="lb ${l.id === cur ? 'on' : ''}" data-mine="place" data-id="${esc(l.id)}">${esc(l.label)}</div>`).join('')}</div></div>`).join('')}
+      ${pl && pl.auto ? '<div class="small">The game says where you are, so that wins over a picked place.</div>' : ''}</div></div>`;
+  }
+  $('groups').innerHTML = h; curTiles = [];
+}
+// taps on the mining card / views (the side panel is rebuilt often, so listen on the containers)
+function mineTap(e) {
+  const el = e.target.closest('[data-mine]'); if (!el) return; e.preventDefault();
+  const a = el.dataset.mine;
+  if (a === 'update') return updateMine();
+  if (a === 'rs') return mineGo('rs');
+  if (a === 'pick') return mineGo('loc');
+  if (a === 'back') { mineView = null; manualUntil = Date.now() + 45000; renderPage(); renderSide(); return; }
+  if (a === 'place') { localStorage.setItem(MINE_KEY, el.dataset.id); mineView = null; renderPage(); renderSide(); }
+}
+document.addEventListener('DOMContentLoaded', () => { ['side', 'groups'].forEach(id => $(id) && $(id).addEventListener('pointerdown', mineTap)); loadMine(); });
+if (document.readyState !== 'loading') { ['side', 'groups'].forEach(id => $(id) && $(id).addEventListener('pointerdown', mineTap)); loadMine(); }
+
 // ---------------- auto page ----------------
 function wantedPage() {
   const a = S.actor && S.actor.state || {};
@@ -533,7 +634,7 @@ function autoPage() {
   if (!opt('autoPages')) return;
   const w = wantedPage(); if (!w) return;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('suggest', t.dataset.p === w && w !== page));
-  if (w !== page && Date.now() > manualUntil) { page = w; openFolder = null; renderRail(); renderPage(); }
+  if (w !== page && Date.now() > manualUntil) { page = w; openFolder = null; mineView = null; renderRail(); renderPage(); }
 }
 
 // ---------------- side panel ----------------
@@ -612,6 +713,7 @@ function renderSide() {
       ${env.ambient_radiation_rate ? `<div class="row"><span class="k"><i class="ri">${art('g-visor-Radiation')}</i>RADIATION</span><span class="v">${fmt(env.ambient_radiation_rate, 2)}</span></div>` : ''}
       ${vit.gravity !== undefined ? `<div class="row"><span class="k">GRAVITY</span><span class="v">${fmt(vit.gravity, 2)} g</span></div>` : ''}</div>`;
   }
+  if (on('minerals') && mineWanted(ast)) h = mineCard(loc) + h;   // first: on the Mining page / in scan mode it's what you came for
   if (on('location') && loc.length && !(v && v.name && /combat/i.test(page))) h += `<div class="card"><h4>LOCATION ${ast.location.armistice_zone ? '<span style="color:var(--ok)">ARMISTICE</span>' : ''}</h4><div class="ellip" style="color:var(--hi)">${loc.slice(-2).join(' · ')}</div><div class="small ellip">${loc.slice(0, -2).join(' › ')}</div></div>`;
   const c = ast.tracked_contract && ast.tracked_contract.details;
   if (c && on('contract')) {
@@ -718,7 +820,7 @@ function connect() {
     if (inGame) { autoPage(); renderSide(); updateLit(); renderShipLive(); }
     else if (S.gameRunning) {
       updateLit();
-      $('side').innerHTML = `<div class="card" style="border-color:var(--warn)"><h4>NO LIVE DATA</h4><div class="small" style="font-size:13px;line-height:1.35">Star Citizen is running but its telemetry feed is off, so pages won't switch by themselves and lights won't show ship state. Buttons still work: pick a page on the left.</div></div>`;
+      $('side').innerHTML = (SIDE.minerals !== false && mineWanted({}) ? mineCard([]) : '') + `<div class="card" style="border-color:var(--warn)"><h4>NO LIVE DATA</h4><div class="small" style="font-size:13px;line-height:1.35">Star Citizen is running but its telemetry feed is off, so pages won't switch by themselves and lights won't show ship state. Buttons still work: pick a page on the left.</div></div>`;
     }
   };
   es.onerror = () => { $('standby').classList.add('show'); $('sbMsg').textContent = 'PANEL SERVICE NOT RUNNING'; };
