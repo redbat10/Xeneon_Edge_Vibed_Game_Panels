@@ -11,6 +11,34 @@ next to it on the Edge while you play.
 > Star Citizen®, Roberts Space Industries® and Cloud Imperium® are trademarks of Cloud Imperium
 > Rights LLC. Game art (icons, ship pictures) belongs to CIG and is used under their fan rules.
 
+## Screenshots
+
+Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's maker (Drake amber here, cyan on foot).
+
+**SHIP › Status**: your ship's picture with live shield faces, hull and fuel.
+![SHIP status page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-ship-status.png)
+
+**FLIGHT**: buttons light up with the game's real state (gear, lights, power, ESP...).
+![Flight page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-flight.png)
+
+**MINING**
+![Mining page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mining.png)
+
+**COMBAT**
+![Combat page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-combat.png)
+
+**SALVAGE**
+![Salvage page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-salvage.png)
+
+**ON FOOT**
+![On foot page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-foot.png)
+
+**SHIP › Config**: rebuilds the in-game MFD's config screen.
+![SHIP config page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-ship.png)
+
+**Customizer**: drag buttons around, add your own, pick colours, export an iCUE widget.
+![Customizer](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-customizer.png)
+
 ## Quick start
 
 1. Unzip this folder anywhere (for example `D:\Games\SC-Edge-MFD`). Keep it there.

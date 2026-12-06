@@ -66,7 +66,8 @@ Your own board vs. iCUE, in short:
 ![Games menu](docs/images/games-menu.png)
 
 **Star Citizen panel** (SC Edge MFD, shown with test data):
-![SC Edge MFD](docs/images/sc-mfd.png)
+![SC Edge MFD](docs/images/sc/sc-ship-status.png)
+More pages (flight, mining, combat, salvage, on foot, customizer): [sc-edge-mfd/README.md › Screenshots](sc-edge-mfd/README.md#screenshots)
 
 **Our widgets inside iCUE**: clock and weather, CPU, GPU, System, Clock + Discord + Games, Discord + Games, and the button row.
 ![iCUE widgets](docs/images/icue-widgets.png)
