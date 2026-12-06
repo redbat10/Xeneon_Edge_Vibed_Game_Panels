@@ -27,6 +27,8 @@ function log(...a) { try { fs.appendFileSync(LOG, new Date().toISOString() + ' '
 
 // ---------- settings (config.json = your changes on top of config.default.json)
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.default.json'), 'utf8'));
+// apps.local.json (optional, your own, never shared): companion apps a game panel may dock, e.g. a tool you use next to a game
+try { const L = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps.local.json'), 'utf8')); delete L._note; DEFAULTS.apps = Object.assign({}, DEFAULTS.apps, L); } catch { }
 function merge(d, u) {
   if (Array.isArray(d)) return Array.isArray(u) ? u : d;
   if (d && typeof d === 'object') { const o = {}; for (const k of new Set([...Object.keys(d), ...Object.keys(u || {})])) o[k] = k in d ? merge(d[k], (u || {})[k]) : u[k]; return o; }
@@ -50,6 +52,13 @@ function sanitize(c) {
   for (const [id, g] of Object.entries(o.games || {})) {
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !g || typeof g !== 'object') { delete o.games[id]; continue; }
     if ('enabled' in g) g.enabled = g.enabled !== false; if ('auto_open' in g) g.auto_open = g.auto_open !== false; if ('icue_profile' in g) g.icue_profile = !!g.icue_profile;
+  }
+  // companion apps (apps.local.json + settings): programs YOU set up that a game panel may ask to dock on the Edge. Panels can't add any.
+  for (const [id, a] of Object.entries(o.apps || {})) {
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !a || typeof a !== 'object' || !/^[\w .()-]{1,60}\.exe$/i.test(String(a.process || ''))) { delete o.apps[id]; continue; }
+    a.name = String(a.name || id).slice(0, 40); a.enabled = a.enabled !== false; a.size = ['third', 'two-thirds', 'most'].includes(a.size) ? a.size : 'most';
+    a.back = a.back === 'home' ? 'home' : 'behind';   // Back: tuck it behind the board (stays on the Edge) | send it to its spot on the main screen
+    a.panel = String(a.panel || '').slice(0, 60); a.exe = typeof a.exe === 'string' && /\.exe$/i.test(a.exe) ? a.exe.slice(0, 400) : ''; a.home = /^https:\/\/[\w./-]{1,200}$/.test(String(a.home || '')) ? a.home : '';
   }
   o.weather.units = o.weather.units === 'C' ? 'C' : 'F';
   o.launchers = (o.launchers || []).filter(a => a && a.name && a.command).slice(0, 8)
@@ -141,6 +150,8 @@ function lhmPick(tree) {
       if (/^DIMM\s*#?\d+$/i.test(name)) max('ram', v);                                                     // hottest RAM stick
       if (/^(Composite Temperature|Temperature)$/i.test(name) && /SSD|NVMe|Rocket|Samsung|WD|Crucial|Kingston|SPCC|INTEL SSD/i.test(where)) max('nvme', v);   // hottest SSD
     }
+    // CPU power: the package reading ("Package" on AMD, "CPU Package" on Intel), in W
+    if (n.Value !== undefined && / W$/.test(n.Value) && /AMD Ryzen|Intel.*Core|\bCPU\b/i.test(t.join(' / ')) && /^(CPU )?Package$/i.test((n.Text || '').trim()) && out.cpupower == null) out.cpupower = num(n.Value);
     for (const c of n.Children || []) walk(c, t);
   })(tree, []);
   if (out.cpu == null) (function w2(n) { if (/Package|Tctl/i.test(n.Text || '') && /°C/.test(n.Value || '') && out.cpu == null) out.cpu = num(n.Value); for (const c of n.Children || []) w2(c); })(tree);
@@ -157,6 +168,7 @@ function hwPick(list) {
       if (/S\.M\.A\.R\.T|NVMe|SSD/i.test(r.s) && /Drive Temperature|^Temperature$|Composite/i.test(r.l)) max('nvme', r.v);
     }
     if (/^Framerate( \(Presented\))?$|^Framerate \(Displayed\)$/i.test(r.l) && out.fps == null) out.fps = r.v;
+    if (/^CPU Package Power$/i.test(r.l) && out.cpupower == null) out.cpupower = r.v;   // HWiNFO's CPU package power (W)
   }
   return out;
 }
@@ -184,15 +196,16 @@ async function pollSensors() {
   const want = CONF.sensors.source;   // auto | lhm | hwinfo | none
   let p = null, src = 'none', why = '';
   if (want === 'auto' || want === 'lhm') {
-    let lhm = null; try { lhm = /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(CONF.sensors.lhm_url) ? await getJson(CONF.sensors.lhm_url) : null; } catch { }
+    const lu = process.env.EB_TEST_LHM_URL || CONF.sensors.lhm_url;   // the env one is for tests only (a dead port = 'LHM not running')
+    let lhm = null; try { lhm = /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(lu) ? await getJson(lu) : null; } catch { }
     if (lhm) { p = lhmPick(lhm); src = 'LibreHardwareMonitor'; SENSORS = lhmFlat(lhm); } else why = 'LibreHardwareMonitor not running (or its web server is off)';
   }
   if (!p && (want === 'auto' || want === 'hwinfo')) {
     const h = await help({ cmd: 'hwinfo', name: process.env.EB_TEST_HWINFO || '' });   // the env name is for tests only
     if (h && h.ok) { p = hwPick(h.readings); src = 'HWiNFO'; SENSORS = h.readings; } else why = (want === 'hwinfo' || !why) ? (h && h.why) || 'HWiNFO not answering' : why + '; ' + ((h && h.why) || 'no HWiNFO');
   }
-  if (p) { S.cpu.temp = p.cpu ?? null; S.cpu.ccd1 = p.ccd1 ?? null; S.cpu.ccd2 = p.ccd2 ?? null; S.ram.temp = p.ram ?? null; S.nvme = p.nvme ?? null; S.hwfps = p.fps ?? null; }
-  else { S.cpu.temp = S.cpu.ccd1 = S.cpu.ccd2 = S.ram.temp = S.nvme = S.hwfps = null; SENSORS = []; }
+  if (p) { S.cpu.power = p.cpupower ?? null; S.cpu.temp = p.cpu ?? null; S.cpu.ccd1 = p.ccd1 ?? null; S.cpu.ccd2 = p.ccd2 ?? null; S.ram.temp = p.ram ?? null; S.nvme = p.nvme ?? null; S.hwfps = p.fps ?? null; }
+  else { S.cpu.power = null; S.cpu.temp = S.cpu.ccd1 = S.cpu.ccd2 = S.ram.temp = S.nvme = S.hwfps = null; SENSORS = []; }
   S.source = { temps: src === 'none' ? 'none' : src, why: p ? '' : (want === 'none' ? 'switched off in settings' : why) };
 }
 
@@ -282,13 +295,75 @@ const RUNNING = {};
 function pollGames() {
   execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20 }, (e, out) => {
     if (e) return; const names = new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()));
+    const anyBefore = Object.values(RUNNING).some(Boolean);
     for (const [id, g] of Object.entries(PACKS)) {
       RUNNING[id] = names.has(g.process.toLowerCase());
       if (RUNNING[id] && !iconFile(id)) gameIcon(id).catch(() => { });   // first time a game runs: take its icon
     }
+    // your game closed: a docked companion app goes back to its own spot
+    if (anyBefore && !Object.values(RUNNING).some(Boolean) && typeof APP_DOCKED !== 'undefined' && APP_DOCKED) { log('game closed, app undocked', APP_DOCKED); APP_DOCKED = null; }
+    if (anyBefore && !Object.values(RUNNING).some(Boolean) && typeof APP_TUCKED !== 'undefined' && APP_TUCKED) { log('game closed, tucked app sent home', APP_TUCKED); APP_TUCKED = null; }
   });
 }
 setInterval(pollGames, 3000); pollGames();
+
+// ---------- companion apps (from apps.local.json): start one and dock its window on the Edge, next to the game panel
+let APP_TUCKED = null;   // id of an app tucked behind the board (Back with back='behind'); it stays on the Edge
+let APP_DOCKED = null;   // id of the docked app (the host window moves it, like Discord)
+const APP_RUN = {};      // is it running
+function pollApps() {
+  execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20 }, (e, out) => {
+    if (e) return; const names = new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()));
+    for (const [id, a] of Object.entries(CONF.apps || {})) APP_RUN[id] = names.has(a.process.toLowerCase());
+    if (APP_DOCKED && !APP_RUN[APP_DOCKED] && Date.now() - appStarted > 60000) { log('app closed, undocked', APP_DOCKED); APP_DOCKED = null; }
+    if (APP_TUCKED && !APP_RUN[APP_TUCKED]) APP_TUCKED = null;   // closed: next time it starts normally
+    appInfo().then(i => { APP_INFO = i; }).catch(() => { });
+  });
+}
+setInterval(pollApps, 3000); setTimeout(pollApps, 500);
+let appStarted = 0, APP_INFO = {};
+// where the app's .exe is: your setting, else the running copy, else a look in the usual folders (Downloads, Desktop, Programs...)
+async function findAppExe(id) {
+  const a = CONF.apps[id]; if (!a) return null;
+  if (a.exe && fs.existsSync(a.exe)) return a.exe;
+  if (APP_RUN[id]) { const r = await help({ cmd: 'exepath', exe: a.process }); if (r && r.ok) return r.path; }
+  const home = os.homedir(), roots = [path.join(home, 'Downloads'), path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Games'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs'), process.env.ProgramFiles, process.env['ProgramFiles(x86)'], 'C:\\Games', 'D:\\Games'].filter(Boolean);
+  const want = a.process.toLowerCase();
+  const look = (d, depth) => { let list; try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; }
+    for (const e of list) if (e.isFile() && e.name.toLowerCase() === want) return path.join(d, e.name);
+    if (depth > 0) for (const e of list) if (e.isDirectory() && !/^(\$|node_modules|windows|_internal|cache)/i.test(e.name)) { const f = look(path.join(d, e.name), depth - 1); if (f) return f; }
+    return null; };
+  for (const r of roots) { const f = look(r, 3); if (f) return f; }
+  return null;
+}
+async function appInfo() {
+  const out = {};
+  for (const [id, a] of Object.entries(CONF.apps || {})) if (a.enabled) out[id] = { name: a.name, size: a.size, back: a.back, ready: !!(APP_RUN[id] || await findAppExe(id)), running: !!APP_RUN[id], docked: APP_DOCKED === id, home: a.home };
+  return out;
+}
+async function appAct(id, what) {
+  const a = (CONF.apps || {})[id]; if (!a || !a.enabled) return { ok: false, why: 'not set up' };
+  const dock = what === 'dock' || (what === 'toggle' && APP_DOCKED !== id);
+  if (!dock) { if (APP_DOCKED === id) { APP_DOCKED = null; APP_TUCKED = CONF.apps[id] && CONF.apps[id].back === 'behind' ? id : null; } log('app undock', id, APP_TUCKED ? '(tucked behind the board)' : ''); return { ok: true, docked: false }; }
+  if (!APP_RUN[id]) {
+    const exe = await findAppExe(id); if (!exe) return { ok: false, why: 'not found', home: a.home };
+    spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    APP_RUN[id] = true; appStarted = Date.now(); log('app start', id, exe);
+  }
+  APP_DOCKED = id; APP_TUCKED = null; log('app dock', id); return { ok: true, docked: true };
+}
+// where the docked app goes: the side away from Discord (left if Discord isn't docked); a third, two thirds, or most of what's
+// left (all but a 300-px strip where the board shows a big Back button). The host works out the pixels.
+// the tucked app's process name (stays on the Edge behind the board), unless it's gone or the board is off
+function appTuck() {
+  const a = APP_TUCKED && !APP_DOCKED && CONF.enabled && CONF.apps[APP_TUCKED]; return a && APP_RUN[APP_TUCKED] ? a.process.replace(/\.exe$/i, '') : null;
+}
+function appPlace() {
+  const a = APP_DOCKED && CONF.apps[APP_DOCKED]; if (!a || !CONF.enabled) return null;
+  const dDocked = DOCKED && (CONF.buttons.discord_dock || CONF.mode === 'icue'), dSide = DOCK_SLOT || CONF.discord_third;
+  return { proc: a.process.replace(/\.exe$/i, ''), side: dDocked && dSide === 'left' ? 'right' : 'left', size: a.size };
+}
 async function findExe(id) {
   const g = PACKS[id]; if (!g) return null;
   if (g.builtin === 'starcitizen') {   // the SC panel's own folder finder knows where the game is
@@ -371,6 +446,8 @@ async function act(a, arg) {
       return { ok: true, audio: AUDIO };
     case 'mic': AUDIO = await help({ cmd: 'mic' }); return { ok: true, audio: AUDIO };
     case 'media': await help({ cmd: 'media', key: { Previous: 'prev', PlayPause: 'play', Next: 'next' }[arg] || arg }); return { ok: true };
+    case 'app': return appAct(String(arg && arg.id || ''), String(arg && arg.do || 'toggle'));
+    case 'apps': return { ok: true, apps: await appInfo() };
     case 'discord': DOCKED = !DOCKED; if (!DOCKED) DOCK_SLOT = null; log('discord dock', DOCKED); return { ok: true, docked: DOCKED };
     case 'launch': { const app = CONF.launchers.find(x => x.name === arg); if (!app) return { ok: false }; run(app.command); return { ok: true }; }
     case 'customize':
@@ -428,7 +505,7 @@ function gameInfo(id) {
 }
 function state() {
   const games = {}; for (const id of Object.keys(PACKS)) games[id] = gameInfo(id);
-  return { goto: GOTO, conf: CONF, sensors: S, fps: FPS, audio: AUDIO, weather: WX, docked: DOCKED, games, host: HOST, now: Date.now() };
+  return { goto: GOTO, conf: CONF, sensors: S, fps: FPS, audio: AUDIO, weather: WX, docked: DOCKED, apps: APP_INFO, games, host: HOST, now: Date.now() };
 }
 // ---------- game panel packs: install / make / remove / share (from the Game panels page on your main screen)
 const PENDING = new Map();   // checked-but-not-installed packs, by a one-time token
@@ -557,7 +634,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/host') {
         if (url.searchParams.has('on')) HOST = { on: url.searchParams.get('on').slice(0, 40), w: +url.searchParams.get('w') || 0, h: +url.searchParams.get('h') || 0 };
-        return send(res, 200, { screen: CONF.screen, enabled: CONF.enabled && (CONF.mode === 'board' || shownOverIcue()), mode: CONF.mode, power: CONF.enabled, docked: CONF.enabled && DOCKED && (CONF.buttons.discord_dock || CONF.mode === 'icue'), third: DOCK_SLOT || CONF.discord_third, hideMembers: CONF.discord_hide_members, pointerReturn: CONF.pointer_return });
+        return send(res, 200, { screen: CONF.screen, enabled: CONF.enabled && (CONF.mode === 'board' || shownOverIcue()), mode: CONF.mode, power: CONF.enabled, docked: CONF.enabled && DOCKED && (CONF.buttons.discord_dock || CONF.mode === 'icue'), third: DOCK_SLOT || CONF.discord_third, hideMembers: CONF.discord_hide_members, pointerReturn: CONF.pointer_return, app: appPlace(), tuck: appTuck() });
       }
       if (url.pathname === '/api/screens') { const r = await help({ cmd: 'screens' }); return send(res, 200, Object.assign({ host: HOST, want: CONF.screen }, r || {})); }
       if (url.pathname === '/api/keys') return send(res, 200, Object.keys(P.SCAN));
@@ -575,6 +652,13 @@ const server = http.createServer(async (req, res) => {
       f = path.normalize(path.join(ROOT, 'board', f));
       if (!f.startsWith(path.join(ROOT, 'board') + path.sep) || !fs.existsSync(f)) return send(res, 404, 'not found', 'text/plain');
       return send(res, 200, fs.readFileSync(f), TYPES[path.extname(f)] || 'application/octet-stream');
+    }
+    if (req.method === 'POST' && url.pathname === '/api/app-exe') {   // settings: where a companion app's .exe is (found, or picked by you)
+      const b = await body(req) || {}, id = String(b.id || ''); if (!(CONF.apps || {})[id]) return send(res, 200, { ok: false });
+      if (b.pick) { const r = await pickDialog({ kind: 'file', filter: 'Programs (*.exe)|*.exe', title: 'Pick ' + CONF.apps[id].name + "'s .exe" });
+        return send(res, 200, r && r.ok ? { ok: true, path: r.path } : { ok: false, why: 'cancelled' }); }
+      const save = CONF.apps[id].exe; CONF.apps[id].exe = ''; const f = await findAppExe(id); CONF.apps[id].exe = save;
+      return send(res, 200, { ok: !!f, path: f || '' });
     }
     if (req.method === 'POST' && url.pathname === '/api/act') { const b = await body(req); return send(res, 200, b ? await act(b.act, b.arg) : { ok: false }); }
     if (req.method === 'POST' && url.pathname === '/api/config') {

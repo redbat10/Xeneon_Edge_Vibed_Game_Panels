@@ -1,4 +1,4 @@
-# Edge Board host: shows the board on your small touchscreen (made for the XENEON EDGE, works on any size) in a frameless,
+﻿# Edge Board host: shows the board on your small touchscreen (made for the XENEON EDGE, works on any size) in a frameless,
 # always-on-top window that never takes focus
 # (same method as the SC Edge MFD host). Chrome only draws the page; it gets no input, so it can never grab focus.
 # This window catches taps itself and forwards them to the page through server.js.
@@ -46,11 +46,31 @@ public class EdgeBoardHost : Form {
         int third = EdgeRect.Width / 3;
         var dr = new Rectangle(left ? EdgeRect.X : mid ? EdgeRect.X + third : EdgeRect.Right - third, EdgeRect.Y, third, EdgeRect.Height);
         // the board makes room for Discord at a side; with Discord in the middle third it stays full width (Discord sits on top)
-        var br = docked && !mid ? new Rectangle(left ? EdgeRect.X + third : EdgeRect.X, EdgeRect.Y, EdgeRect.Width - third, EdgeRect.Height) : EdgeRect;
+        // a companion app docked on a side: a third or two thirds of the Edge, on the side away from Discord
+        var am = System.Text.RegularExpressions.Regex.Match(st, "\"app\":\\{\"proc\":\"([\\w .()-]{1,60})\",\"side\":\"(left|right)\",\"size\":\"(third|two-thirds|most)\"\\}");
+        // the board takes what's left after Discord (at a side) and the app; it always keeps at least a 170-px strip
+        int bl = EdgeRect.X, brr = EdgeRect.Right; Rectangle ar = Rectangle.Empty;
+        if (docked && !mid) { if (left) bl += third; else brr -= third; }
+        if (am.Success) {
+          int room = brr - bl, keep = 170, sz = am.Groups[3].Value == "third" ? third : am.Groups[3].Value == "two-thirds" ? EdgeRect.Width - third : room - keep;
+          int aw = Math.Max(200, Math.Min(sz, room - keep));
+          if (am.Groups[2].Value == "left") { ar = new Rectangle(bl, EdgeRect.Y, aw, EdgeRect.Height); bl += aw; }
+          else { ar = new Rectangle(brr - aw, EdgeRect.Y, aw, EdgeRect.Height); brr -= aw; }
+        }
+        if (brr - bl < 120) { bl = EdgeRect.X; brr = EdgeRect.Right; }   // (must stay below the 170-px strip, or the strip never shows)
+        var br = new Rectangle(bl, EdgeRect.Y, brr - bl, EdgeRect.Height);
         string layout = br.ToString();
         if (layout != lastLayout) { lastLayout = layout; try { BeginInvoke((Action)(() => { Bounds = br; Fit(); })); } catch { } }
         if (lastShow != show) { lastShow = show; try { BeginInvoke((Action)(() => { ShowWindow(Handle, show ? 4 : 0); if (show) SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); })); } catch { } }
+        if (docked && !wasDocked) { placed = false; DLog("dock tapped"); }            // every Dock tap places Discord again
+        if (!docked && wasDocked) DLog("undock tapped");
+        wasDocked = docked;
         if (docked) { if (dr != DiscordRect) { DiscordRect = dr; placed = false; } DiscordToEdge(); } else DiscordHome();
+        AnyDocked = docked || am.Success;
+        if (am.Success) tuckedProc = "";
+        if (am.Success) { if (ar != AppRect || am.Groups[1].Value != AppProc) { if (AppProc == "") AppHad = GetForegroundWindow(); AppRect = ar; AppProc = am.Groups[1].Value; appPlaced = false; } AppToEdge(); }
+        else { var tk = System.Text.RegularExpressions.Regex.Match(st, "\"tuck\":\"([\\w .()-]{1,60})\"");
+          if (tk.Success) AppTuck(tk.Groups[1].Value); else AppHome(); }
         Thread.Sleep(700);
       } });
     t.IsBackground = true; t.Start();
@@ -104,20 +124,37 @@ public class EdgeBoardHost : Form {
     } catch { } });
     t.IsBackground = true; t.Start();
   }
+  // Discord's main window, also when it's closed to the tray (then it's hidden and Windows reports no main window):
+  // the biggest top-level Chromium window of a Discord process whose title ends in "Discord".
   static IntPtr DiscordWindow() {
-    foreach (var pr in System.Diagnostics.Process.GetProcessesByName("Discord")) { try { if (pr.MainWindowHandle != IntPtr.Zero) return pr.MainWindowHandle; } catch { } }
-    return IntPtr.Zero; }
+    var pids = new System.Collections.Generic.HashSet<uint>(); foreach (var pr in System.Diagnostics.Process.GetProcessesByName("Discord")) pids.Add((uint)pr.Id);
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => { uint pid; GetWindowPid(h, out pid); if (!pids.Contains(pid)) return true;
+      var t = new System.Text.StringBuilder(300); GetWindowText(h, t, 300); if (!t.ToString().EndsWith("Discord")) return true;
+      RECT r; GetWindowRect(h, out r); long a = (long)(r.R - r.L) * (r.B - r.T);
+      if (IsWindowVisible(h)) a += 1L << 40;                       // a visible window always beats a hidden one
+      if (a > bestArea) { bestArea = a; best = h; } return true; }, IntPtr.Zero);
+    return best; }
+  // dock log (cache\dock.log, last ~200 lines): what was found and where it went, for troubleshooting
+  public string LogFile = "";
+  void DLog(string t) { try { System.IO.File.AppendAllText(LogFile, DateTime.Now.ToString("HH:mm:ss.fff") + " " + t + "\r\n");
+      var fi = new System.IO.FileInfo(LogFile); if (fi.Length > 60000) { var l = System.IO.File.ReadAllLines(LogFile); System.IO.File.WriteAllLines(LogFile, l, System.Text.Encoding.UTF8); System.IO.File.WriteAllLines(LogFile, new System.ArraySegment<string>(l, l.Length - 200, 200)); } } catch { } }
+  static string R(RECT r) { return r.L + "," + r.T + " " + (r.R - r.L) + "x" + (r.B - r.T); }
+  bool discordWasHidden = false, wasDocked = false;
+  [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWindowPid(IntPtr h, out uint pid);
   bool OnEdge(RECT r) { return EdgeRect.Contains((r.L + r.R) / 2, (r.T + r.B) / 2); }
   void DiscordToEdge() {
-    IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return;
+    IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) { if (!placed) DLog("dock: no Discord window found"); return; }
     RECT r; GetWindowRect(d, out r);
     if (!placed) {
       if (!OnEdge(r)) {                               // remember the home spot (survives restarts)
         bool max = IsZoomed(d); if (max) { ShowWindow(d, 9); Thread.Sleep(150); GetWindowRect(d, out r); }
         try { System.IO.File.WriteAllText(HomeFile, r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
       }
-      if (IsIconic(d)) ShowWindow(d, 4);              // SW_SHOWNOACTIVATE
+      discordWasHidden = !IsWindowVisible(d); DLog("discord " + d + " at " + R(r) + (discordWasHidden ? " (hidden in tray)" : "") + " -> Edge " + DiscordRect);
+      if (IsIconic(d) || discordWasHidden) ShowWindow(d, 4);   // SW_SHOWNOACTIVATE (also out of the tray)
       PlaceVisible(d, DiscordRect, new IntPtr(-1));
+      try { System.IO.File.WriteAllText(HomeFile + ".docked", discordWasHidden ? "hidden" : "1"); } catch { }   // we put it there (survives restarts)
       if (HideMembers) Members(d, true);
       placed = true; return;
     }
@@ -126,16 +163,105 @@ public class EdgeBoardHost : Form {
       SetWindowPos(d, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
   }
   void DiscordHome() {
-    if (!placed) return; placed = false;
+    // we docked it if we remember it, or if the marker file says so (after a restart, or if our memory got reset)
+    bool ours = placed || System.IO.File.Exists(HomeFile + ".docked"); if (!ours) return; placed = false;
+    string mark = ""; try { mark = System.IO.File.ReadAllText(HomeFile + ".docked"); System.IO.File.Delete(HomeFile + ".docked"); } catch { }
     IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return;
     Members(d, false);
     RECT r; GetWindowRect(d, out r);
+    IntPtr fg = GetForegroundWindow(); IntPtr behind = (fg != IntPtr.Zero && fg != d && fg != Handle) ? fg : new IntPtr(-2);
     SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // not topmost any more
+    SetWindowPos(d, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);           // and behind what you're using (your game)
+    DLog("discord " + d + " home from " + R(r) + (OnEdge(r) ? "" : " (not on the Edge: you moved it, left alone)"));
     if (!OnEdge(r)) return;                                                  // you already moved it yourself
     try {
       var p = System.IO.File.ReadAllText(HomeFile).Split(',');
-      SetWindowPos(d, new IntPtr(-2), int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), 0x0010);
+      SetWindowPos(d, behind, int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), 0x0010);
       if (p.Length > 4 && p[4] == "1") ShowWindow(d, 3);
+      if (mark == "hidden") ShowWindow(d, 0);   // it was closed to the tray before we docked it: back to the tray
+    } catch { }
+  }
+  // ---- companion app dock: same idea as Discord, its own home spot in <HomeFile>.app
+  public Rectangle AppRect; public string AppProc = ""; bool appPlaced = false; IntPtr AppHad = IntPtr.Zero; IntPtr appWnd = IntPtr.Zero; int appFix = 0;
+  // the app's real window: its biggest visible normal window. Not Windows' "main window", which can flip to a tool bar
+  // the app opens (e.g. an on-screen display strip) - we must never dock that, or save its size as the app's home.
+  static IntPtr AppWindow(string proc) {
+    var pids = new System.Collections.Generic.HashSet<uint>();
+    foreach (var pr in System.Diagnostics.Process.GetProcessesByName(proc)) pids.Add((uint)pr.Id);
+    if (pids.Count == 0) return IntPtr.Zero;
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => { uint pid; GetWindowPid(h, out pid); if (!pids.Contains(pid) || !IsWindowVisible(h)) return true;
+      long ex = GetWindowLongPtr(h, -20).ToInt64(); if ((ex & 0x80) != 0) return true;           // WS_EX_TOOLWINDOW: a bar/overlay, not the app
+      if (GetWindow(h, 4) != IntPtr.Zero) return true;                                           // owned pop-up (dialog, menu)
+      RECT r; GetWindowRect(h, out r); long a = (long)(r.R - r.L) * (r.B - r.T); if (a > bestArea) { bestArea = a; best = h; } return true; }, IntPtr.Zero);
+    return best; }
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  void AppToEdge() {
+    IntPtr d = AppWindow(AppProc); if (d == IntPtr.Zero) return;   // still starting: try again next pass
+    RECT r; GetWindowRect(d, out r);
+    if (!appPlaced || d != appWnd) {
+      appWnd = d;
+      if (!OnEdge(r)) {
+        bool max = IsZoomed(d); if (max) { ShowWindow(d, 9); Thread.Sleep(150); GetWindowRect(d, out r); }
+        if (r.R - r.L >= 400 && r.B - r.T >= 300)   // never save a sliver as its home (it was in an odd state); keep the old one
+        try { System.IO.File.WriteAllText(HomeFile + ".app", AppProc + "," + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
+      }
+      if (IsIconic(d)) ShowWindow(d, 4);
+      PlaceVisible(d, AppRect, new IntPtr(-1));
+      appPlaced = true; appFix = 0; try { System.IO.File.WriteAllText(HomeFile + ".app-docked", AppProc); } catch { }
+      // a program that just started grabs the keyboard: give it back to whatever you were using (your game)
+      if (AppHad != IntPtr.Zero && AppHad != d && AppHad != Handle) { for (int i = 0; i < 12; i++) { if (GetForegroundWindow() == d) { GiveTo(AppHad, d); break; } Thread.Sleep(150); } }
+      AppHad = IntPtr.Zero; return;
+    }
+    if (OnEdge(r) && !IsIconic(d) && (GetWindowLongPtr(d, -20).ToInt64() & 0x8) == 0) SetWindowPos(d, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+    // programs that rescale themselves when they land on a screen with other display scaling (Qt apps do) shrink right after the
+    // move: check the visible frame and fit it again, a few times (then leave it, in case the program simply can't get that small)
+    RECT vr; if (OnEdge(r) && appFix < 6 && DwmGetWindowAttribute(d, 9, out vr, Marshal.SizeOf(typeof(RECT))) == 0 &&
+        (Math.Abs(vr.L - AppRect.X) > 8 || Math.Abs(vr.T - AppRect.Y) > 8 || Math.Abs(vr.R - AppRect.Right) > 8 || Math.Abs(vr.B - AppRect.Bottom) > 8)) {
+      appFix++; PlaceVisible(d, AppRect, new IntPtr(-1)); }
+  }
+  // Back with "tuck behind the board": the app stays on the Edge, just below everything (the board covers it); no screen
+  // change, so no rescaling and nothing to go wrong if it's busy. The Warchest button brings it to the front again.
+  string tuckedProc = "";
+  void AppTuck(string proc) {
+    if (AppProc != "") { AppProc = ""; appPlaced = false; appWnd = IntPtr.Zero; AppHad = IntPtr.Zero; tuckedProc = ""; }
+    if (tuckedProc == proc) return; tuckedProc = proc;
+    IntPtr d = AppWindow(proc); if (d == IntPtr.Zero) return;
+    SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);   // not on top
+    SetWindowPos(d, new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);    // bottom of the pile
+    DLog("app " + proc + " tucked behind the board");
+    var z = new Thread(() => { for (int i = 0; i < 40; i++) { Thread.Sleep(300); if (tuckedProc != proc) return;   // busy app: make sure it sticks
+        if ((GetWindowLongPtr(d, -20).ToInt64() & 0x8) != 0) { SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); SetWindowPos(d, new IntPtr(1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); } } });
+    z.IsBackground = true; z.Start();
+  }
+  void AppHome() {
+    tuckedProc = "";
+    string proc = AppProc, marked = ""; try { marked = System.IO.File.ReadAllText(HomeFile + ".app-docked").Trim(); } catch { }
+    if (proc == "") proc = marked; if (proc == "") return;           // nothing of ours on the Edge
+    AppProc = ""; appPlaced = false; appWnd = IntPtr.Zero; AppHad = IntPtr.Zero;
+    try { System.IO.File.Delete(HomeFile + ".app-docked"); } catch { }
+    IntPtr d = AppWindow(proc); if (d == IntPtr.Zero) return;
+    RECT r; GetWindowRect(d, out r);
+    IntPtr fg = GetForegroundWindow(); IntPtr behind = (fg != IntPtr.Zero && fg != d && fg != Handle) ? fg : new IntPtr(-2);
+    SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+    SetWindowPos(d, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // behind what you're using (your game), not on top of it
+    var z = new Thread(() => { for (int i = 0; i < 40; i++) { Thread.Sleep(300);
+        if ((GetWindowLongPtr(d, -20).ToInt64() & 0x8) != 0) { SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);
+          if (behind != new IntPtr(-2)) SetWindowPos(d, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); } } });
+    z.IsBackground = true; z.Start();   // (0x4000 = don't wait for a busy app to answer)
+    if (!OnEdge(r)) return;
+    try { var p = System.IO.File.ReadAllText(HomeFile + ".app").Split(',');
+      if (p[0] == proc) {
+        int x = int.Parse(p[1]), y = int.Parse(p[2]), w = int.Parse(p[3]), h = int.Parse(p[4]); bool max = p.Length > 5 && p[5] == "1";
+        SetWindowPos(d, behind, x, y, w, h, 0x0010 | 0x4000);   // 0x4000: don't wait for a busy app (e.g. mid RS scan)
+        // it may rescale itself on arrival (other display scaling): put it right again, a few times
+        // (it can rescale a second or two later, so keep watching ~4 s rather than stopping at the first good reading)
+        var t = new Thread(() => { for (int i = 0; i < 40; i++) { Thread.Sleep(300); RECT q; GetWindowRect(d, out q);
+            if (!(Math.Abs(q.L - x) <= 8 && Math.Abs(q.T - y) <= 8 && Math.Abs(q.R - q.L - w) <= 8 && Math.Abs(q.B - q.T - h) <= 8))
+              SetWindowPos(d, behind, x, y, w, h, 0x0010 | 0x4000); }
+          if (max) ShowWindow(d, 3); });
+        t.IsBackground = true; t.Start();
+      }
     } catch { }
   }
   [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
@@ -154,7 +280,18 @@ public class EdgeBoardHost : Form {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
   // ---- cursor: a mouse click on the board puts the cursor straight back on the main screen (Ctrl+Alt+E lives in cursor-swap.ps1)
-  Point lastMain = Point.Empty; System.Windows.Forms.Timer curTimer;
+  Point lastMain = Point.Empty; System.Windows.Forms.Timer curTimer, liftTimer; public volatile bool AnyDocked = false;
+  // Touching a docked window (Discord, a companion app) drags the pointer onto the Edge without a mouse click we could see.
+  // So we listen to the touchscreen itself (copies of its reports, Raw Input, also while we're not in front): every report
+  // restarts a 250 ms timer, and when the reports stop (finger lifted) a pointer left on the Edge goes back to the main screen.
+  [StructLayout(LayoutKind.Sequential)] struct RAWINPUTDEVICE { public ushort page, usage; public uint flags; public IntPtr target; }
+  [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] d, uint n, uint size);
+  public void StartTouchWatch() {
+    liftTimer = new System.Windows.Forms.Timer(); liftTimer.Interval = 250;
+    liftTimer.Tick += (s, e) => { liftTimer.Stop(); var c = Cursor.Position; if (AnyDocked && EdgeRect.Contains(c) && !Bounds.Contains(c)) ReturnCursor(); };
+    var r = new RAWINPUTDEVICE[1]; r[0].page = 0x0D; r[0].usage = 0x04; r[0].flags = 0x100; r[0].target = Handle;   // digitizer / touch screen, INPUTSINK
+    RegisterRawInputDevices(r, 1, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE)));
+  }
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool SetProp(IntPtr h, string name, IntPtr data);
   [DllImport("user32.dll")] static extern bool SetWindowFeedbackSetting(IntPtr h, int fb, uint flags, uint size, ref int val);
   public void QuietTouch() {
@@ -174,6 +311,7 @@ public class EdgeBoardHost : Form {
   protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008; return cp; } } // no-activate, tool window, topmost
   void Fwd(string type, int x, int y) { q.Add(Api + "/api/tap?type=" + type + "&x=" + x + "&y=" + y); }
   protected override void WndProc(ref Message m) {
+    if (m.Msg == 0x00FF && AnyDocked && PointerReturn && liftTimer != null) { liftTimer.Stop(); liftTimer.Start(); }   // WM_INPUT: a touchscreen report
     switch (m.Msg) {
       case 0x0021: m.Result = (IntPtr)3; return;                      // WM_MOUSEACTIVATE -> MA_NOACTIVATE
       // Touch arrives as WM_POINTER messages. Handling them here stops Windows turning the touch into a mouse move,
@@ -332,11 +470,12 @@ $host_.EdgeRect = New-Object System.Drawing.Rectangle $X, $Y, $W, $H
 $host_.EdgeName = $nm; $host_.Want = $want
 $host_.Bounds = $host_.EdgeRect
 $host_.HomeFile = Join-Path $here 'cache\discord-home.txt'
+$host_.LogFile = Join-Path $here 'cache\dock.log'
 $host_.Show()
 $host_.Adopt($c)
 $gb = $host_.GiveBack($prevFg)
 $host_.StartWatch()
-$host_.StartCursorHelper()
+$host_.StartCursorHelper(); $host_.StartTouchWatch()
 $host_.QuietTouch()
 "Edge Board hosted on $nm at $X,$Y ${W}x$H (page insets $($host_.Pads())); $gb; taps forwarded, focus never taken."
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 2000

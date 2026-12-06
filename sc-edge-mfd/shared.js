@@ -2,6 +2,7 @@
 // ---------------- icons (hand-drawn, 24x24 stroke) ----------------
 const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
+  chest: '<path d="M3 10h18v9H3zM3 10c0-3 2-5 4-5h10c2 0 4 2 4 5M3 14h18"/><rect x="10.5" y="12.5" width="3" height="3.5" rx=".6"/>',
   foot: '<circle cx="12" cy="4.5" r="2"/><path d="M12 7v7M8 10h8M12 14l-3 7M12 14l3 7"/>',
   flight: '<path d="M12 3l2 7 7 3-7 2-2 6-2-6-7-2 7-3z"/>',
   combat: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.2"/>',

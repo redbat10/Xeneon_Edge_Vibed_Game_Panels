@@ -168,7 +168,7 @@
 <div id="rail"></div>
 <div id="main">
   <div id="head"><span class="page" id="pageName">—</span><span class="ship" id="shipName"></span><span class="sub" id="subLine"></span>
-    <span class="right"><span id="shard"></span><span id="srv"></span><span id="fps"></span><span id="ping"></span><span><span id="dot"></span><b id="link">OFFLINE</b></span></span></div>
+    <span class="right"><span id="shard"></span><span id="srv"></span><span id="temps"></span><span id="fps"></span><span id="ping"></span><span><span id="dot"></span><b id="link">OFFLINE</b></span></span></div>
   <div id="groups"></div>
 </div>
 <div id="side"></div>
@@ -215,8 +215,16 @@ let AUTO = {}, SIDE = {}, HEADER = {}, DISPLAY = {}, OPT = {};
 const opt = k => OPT[k] !== false;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function tileFor(key) { const [i, j] = String(key).split(':'); const t = curTiles[+i]; return j === undefined ? t : t && t.items && t.items[+j]; }
+// a swap tile (action + app): the app's button while the Edge Board has that app switched on, else the normal action
+function eff(b) {
+  if (!b || !b.app || !b.a) return b;
+  if (APPS && APPS[b.app]) return { app: b.app, label: b.appLabel || b.app, icon: b.appIcon || 'chest', style: b.style };
+  const c = Object.assign({}, b); delete c.app; return c;
+}
 function btnHtml(b, key, cls = '', pos = '') {
+  b = eff(b);
   const row = b.style === 'row' ? 'row' : '';
+  if (b.app) return `<div class="btn app ${row} ${cls}" data-t="${key}" data-app="${esc(b.app)}" data-look="" ${pos}><span class="tag">APP</span><i class="ico">${icon(b.icon || 'chest')}</i><span class="lbl">${esc(b.label)}</span><span class="kb appst"></span></div>`;
   if (!b.a) return `<div class="btn status ${row} ${cls}" data-t="${key}" data-look="" ${pos}><span class="tag" style="color:var(--dim)">STATUS</span><i class="ico">${b.icon ? icon(b.icon) : ''}</i><span class="lbl">${esc(b.label)}</span><i class="sw"></i></div>`;
   return `<div class="btn ${b.route === 'none' ? 'none' : ''} ${b.lit ? 'tg' : ''} ${row} ${cls}" data-t="${key}" data-look="" ${pos}>${b.route === 'api' ? '<span class="tag">LINK</span>' : ''}${b.hold ? '<span class="tag" style="left:auto;right:5px">HOLD</span>' : ''}${b.confirm ? '<span class="tag" style="left:auto;right:5px">HOLD 0.6s</span>' : ''}<i class="ico">${b.icon ? icon(b.icon) : ''}</i><span class="lbl">${esc(b.label)}</span>${b.kb ? `<span class="kb">${esc(b.kb.toUpperCase())}</span>` : ''}<i class="sw"></i><i class="prog"></i></div>`;
 }
@@ -235,6 +243,7 @@ function allButtons() { const out = [], add = t => { if (t.t === 'btn') out.push
 function pageTiles(p) { return p.kind === 'ship' ? ((p.views || {})[shipView] || { tiles: [] }).tiles : p.tiles || []; }
 function wireAll(p) {
   $('groups').querySelectorAll('.btn[data-t]').forEach(el => { const b = tileFor(el.dataset.t); if (b) wire(el, b); });
+  paintApps();
   $('groups').querySelectorAll('[data-open]').forEach(el => el.addEventListener('pointerdown', e => {
     e.preventDefault(); openFolder = { page: p.id, view: p.kind === 'ship' ? shipView : '', i: Number(el.dataset.open) }; manualUntil = Date.now() + 45000; renderPage(); }));
   $('groups').querySelectorAll('[data-back]').forEach(el => el.addEventListener('pointerdown', e => {
@@ -383,7 +392,16 @@ function flash(el, r) {
   el.classList.add(r.ok ? 'okflash' : 'errflash');
   if (!r.ok) toast(r.message || r.status || 'Failed');
 }
+var GUESS = {};   // two-action toggles: what you last pressed (kept while the panel is open)
+// two-action toggles (Doors, Lock): known state -> the action that flips it; unknown -> alternate, starting with `a`
+function toggleAction(b, el) {
+  const f = flags(), known = b.lit === 'doorsOpen' ? f.doorsKnown : b.lit === 'locked' ? f.lockKnown : false;
+  const act = known ? (f[b.lit] ? b.a2 : b.a) : (GUESS[b.a] === b.a ? b.a2 : b.a);
+  el.dataset.last = act; GUESS[b.a] = act; return act;
+}
 function wire(el, b) {
+  b = eff(b);
+  if (b.app) return wireApp(el, b);
   if (!b.a) return;                                  // status-only tile
   let timer = null, down = false;
   el.addEventListener('contextmenu', e => e.preventDefault());
@@ -398,11 +416,55 @@ function wire(el, b) {
     if (b.route === 'none') return;
     if (b.hold) { flash(el, await send(b.a, 'up')); return; }
     if (b.confirm) { if (timer) { clearTimeout(timer); timer = null; el.classList.remove('confirming'); toast('Hold to confirm ' + b.label, true); } return; }
-    flash(el, await send(b.a, 'tap', b.ms));   // b.ms: buttons like MAX/MIN that the game wants held briefly
+    flash(el, await send(b.a2 ? toggleAction(b, el) : b.a, 'tap', b.ms));   // b.ms: buttons like MAX/MIN that the game wants held briefly
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointerleave', end);
   el.addEventListener('pointercancel', end);
+}
+
+// ---------------- companion apps (set up in the Edge Board): the board docks them; this panel only asks --------
+// Works when the panel runs inside the Edge Board (Games menu). The board answers with which apps you set up and their state.
+var APPS = null;
+var inBoard = window.parent !== window;
+function wireApp(el, b) {
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); el.classList.add('down'); setTimeout(() => el.classList.remove('down'), 150);
+    if (!inBoard) return toast(b.label + ' docking needs the Edge Board (open this panel from its Games menu)', true);
+    const a = APPS && APPS[b.app];
+    if (!a) return toast(b.label + ' is switched off or not set up: Edge Board settings › Companion apps', true);
+    if (!a.ready) return toast(b.label + ' not found on this PC. Get it from ' + (a.home || 'its website') + ', or pick its .exe in Edge Board settings', true);
+    if (!a.running) toast('Starting ' + a.name + '…');
+    parent.postMessage({ type: 'eb-app', id: b.app, do: 'toggle' }, '*');
+  });
+}
+function paintApps() {
+  document.querySelectorAll('.btn.app').forEach(el => {
+    const a = APPS && APPS[el.dataset.app], st = el.querySelector('.appst');
+    el.classList.toggle('lit', !!(a && a.docked)); el.classList.toggle('none', !inBoard || !a || !a.ready);
+    if (st) st.textContent = !inBoard ? 'BOARD' : !a ? 'OFF' : !a.ready ? 'NOT FOUND' : a.docked ? 'DOCKED' : a.running ? 'OPEN' : '';
+  });
+}
+window.addEventListener('message', e => {
+  if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
+  if (e.data.type === 'eb-apps') { const k = Object.keys(APPS || {}).join(); APPS = e.data.apps || {}; if (Object.keys(APPS).join() !== k) renderPage(); paintApps(); }   // swap tiles follow which apps are on
+  if (e.data.type === 'eb-sensors') { PCT = e.data; paintTemps(); }
+  if (e.data.type === 'eb-app-result' && e.data.result && !e.data.result.ok) { const a = APPS && APPS[e.data.id]; toast((a ? a.name : e.data.id) + ': ' + (e.data.result.why === 'not found' ? 'not found on this PC' : e.data.result.why || 'failed'), true); }
+});
+if (inBoard) setTimeout(() => parent.postMessage({ type: 'eb-apps?' }, '*'), 300);
+
+// PC temperatures in the header: the Edge Board reads them (its sensor setup) and passes them in; nothing without the board
+var PCT = null;
+function paintTemps() {
+  const el = $('temps'); if (!el) return;
+  if (!PCT || (typeof HEADER !== 'undefined' && HEADER.temps === false && HEADER.power === false)) { el.innerHTML = ''; return; }
+  const col = (t, warn, bad) => t >= bad ? 'var(--bad)' : t >= warn ? 'var(--warn)' : 'var(--ok)';
+  const part = (lbl, t, warn, bad) => t == null ? '' : `${lbl} <b style="color:${col(t, warn, bad)}">${Math.round(t)}°</b>`;
+  const pw = (typeof HEADER === 'undefined' || HEADER.power !== false) && PCT.totalW != null
+    ? `PWR <b title="CPU ${Math.round(PCT.cpuW)} W + GPU ${Math.round(PCT.gpuW)} W">${Math.round(PCT.totalW)} W</b>` : '';
+  const tp = (typeof HEADER === 'undefined' || HEADER.temps !== false) ? [part('CPU', PCT.cpu, 85, 95), part('GPU', PCT.gpu, 80, 88)] : [];
+  el.innerHTML = tp.concat(pw).filter(Boolean).join(' &nbsp;');
 }
 
 // ---------------- status → lit flags ----------------
@@ -417,6 +479,8 @@ function flags() {
     decoupled: set.ifcs_coupled ? !set.ifcs_coupled.active : false, esp: !!(set.ifcs_esp && set.ifcs_esp.active),
     gsafe: !!(set.ifcs_g_safe && set.ifcs_g_safe.active), prox: !!(set.ifcs_proximity_assist && set.ifcs_proximity_assist.active),
     locked: /LOCKED$/.test(v.doors && v.doors.lock_state || '') && !/UNLOCKED/.test(v.doors.lock_state),
+    lockKnown: /(UN)?LOCKED$/.test(v.doors && v.doors.lock_state || ''),
+    doorsOpen: /OPENED$/.test(v.doors && v.doors.open_state || ''), doorsKnown: /(OPENED|CLOSED)$/.test(v.doors && v.doors.open_state || ''),
     gimbalLocked: !!(w.settings && w.settings.gimbals_locked), stagger: !!(w.settings && w.settings.staggered_fire),
     helmet: !!(S.log && S.log.helmet === 'on'),
     limiter: !!(set.ifcs_speed_limiter && set.ifcs_speed_limiter.active),
@@ -438,13 +502,15 @@ function updateLit() {
   $('groups').querySelectorAll('.tlabel[data-lit]').forEach(c => c.classList.toggle('on', !!(c.dataset.lit && f[c.dataset.lit])));
   const known = !!(S.vehicle && S.vehicle.state && S.vehicle.state.name) || !!(S.weapons && S.weapons.settings);
   $('groups').querySelectorAll('.btn[data-t]').forEach(el => {
-    const b = tileFor(el.dataset.t); if (!b) return;
+    const b = eff(tileFor(el.dataset.t)); if (!b || b.app) return;   // app buttons are lit by paintApps()
     const on = !!(b.lit && f[b.lit]);
     el.classList.toggle('lit', on);
     if (b.avail) el.classList.toggle('na', f[b.avail] === false);
     if (!b.on) return;
-    const k = b.lit === 'helmet' ? !!(S.log && S.log.helmet) : known;
-    const look = k ? (on ? b.on : b.off) : [b.label, b.icon];       // no data: neutral look
+    const k = b.lit === 'helmet' ? !!(S.log && S.log.helmet) : b.lit === 'doorsOpen' ? f.doorsKnown : b.lit === 'locked' ? f.lockKnown : known;
+    // no data: neutral look; two-action toggles show what you last pressed, with a "?" (a guess: the game didn't say)
+    const g = !k && b.a2 && GUESS[b.a] ? (GUESS[b.a] === b.a ? b.on : b.off) : null;
+    const look = k ? (on ? b.on : b.off) : g ? [g[0] + '?', g[1]] : [b.label, b.icon];
     const key = look.join('|');
     if (el.dataset.look === key) return;                              // only touch the DOM when it changes
     el.dataset.look = key;

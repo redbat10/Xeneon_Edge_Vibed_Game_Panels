@@ -113,3 +113,16 @@ body.compact .gcard, body.tiny .gcard { flex-basis: 100%; }
 .gbtns button { width: 112px; height: 78px; min-width: 0; font-size: 16px; }
 .gbtns.top { bottom: auto; top: 0; border-radius: 0 0 0 14px; }   /* button panels: their header row has room up there */
 .gbtns button .ico { width: 32px; height: 32px; }
+
+/* companion app docked across most of the Edge: the board is a slim strip (170 px) with the clock and a Back button */
+body.appstrip > *:not(#appstrip) { display: none !important; }
+/* exactly the strip's width (host.ps1 keeps 170 px): Chrome won't shrink its window that far, so the page stays wider than
+   the gap; we draw only in the visible left 170 px */
+#appstrip { position: fixed; top: 0; bottom: 0; left: 0; width: min(100vw, 170px); display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px; padding: 12px 10px; }
+#appstrip .as-time { font-size: 34px; font-weight: 700; text-align: center; line-height: 1; white-space: nowrap; }
+#appstrip .as-date { font-size: 15px; text-align: center; opacity: .7; margin-bottom: 10px; white-space: nowrap; }
+#appstrip .as-back { flex: 1; max-height: 300px; border: 2px solid var(--accent, #ff8a1f); border-radius: 14px; background: #151515; color: #fff; font: inherit;
+  font-size: 20px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+#appstrip .as-back:active { background: var(--accent, #ff8a1f); color: #000; }
+#appstrip .as-arrow { font-size: 44px; color: var(--accent, #ff8a1f); } #appstrip .as-back:active .as-arrow { color: #000; }
+#appstrip small { display: none; }

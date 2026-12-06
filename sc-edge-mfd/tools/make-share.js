@@ -27,7 +27,8 @@ fs.cpSync(path.join(SRC, 'icons', 'ships'), path.join(OUT, 'icons', 'ships'), { 
 fs.writeFileSync(path.join(OUT, 'icons', 'README.txt'), 'ships/: top/side ship pictures (FleetYards.net, renders (c) CIG), included. The game\'s HUD icons are copied here from your own install by SETUP.cmd.\n');
 // safety: no personal data may be in the copy
 // personal markers: user name, this PC's work folders, and the real telemetry passphrase value (read, never printed)
-const marks = [process.env.USERNAME, 'AI-Work', 'discord.env'].filter(Boolean);
+// plus any words listed in the environment variable EB_PRIVATE_WORDS (comma separated): kept out of this file so it can be shared
+const marks = [process.env.USERNAME, 'AI-Work', 'discord.env', 'layout.local', ...String(process.env.EB_PRIVATE_WORDS || '').split(',').map(x => x.trim())].filter(Boolean);
 try { const sc = require('../scdir').find(); for (const ch of ['LIVE', 'PTU', 'EPTU']) { try { const v = (fs.readFileSync(path.join(sc, ch, 'user.cfg'), 'utf8').match(/passphrase\s*=\s*(\S+)/) || [])[1]; if (v && v.length > 6) marks.push(v); } catch { } } } catch { }
 const bad = []; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p);
   else if (/\.(js|ps1|vbs|cmd|md|html|json|xml|txt)$/i.test(e.name) && !p.includes('runtime') && !/make-share\.js$/.test(p)) { const t = fs.readFileSync(p, 'utf8');

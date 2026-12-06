@@ -76,7 +76,7 @@ function buildLaunchers(list) {
 const fmt = (v, s = '') => (v === null || v === undefined || isNaN(v)) ? '--' : Math.round(v) + s;
 function bar(id, pct, hot) { const e = $(id); e.style.width = Math.max(0, Math.min(100, pct || 0)) + '%'; e.classList.toggle('hot', !!hot); }
 function update(d) {
-  LAST = d;
+  LAST = d; appsToPanel(d.apps); appStrip(d.apps); sensorsToPanel(d.sensors);
   applyConf(d.conf, d.docked);
   const s = d.sensors || {};
   if (s.cpu) {
@@ -243,3 +243,44 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 poll();
+
+// ---------- companion apps: the game panel in the frame may ask to dock an app YOU set up in settings
+// Messages only count from the game panel frame. Panels can't add apps or start anything else.
+let appsSent = '';
+function appsToPanel(apps, force) {
+  const f = $('game-frame'), j = JSON.stringify(apps || {}); if (!f || !f.contentWindow || (!force && j === appsSent)) return;
+  appsSent = j; f.contentWindow.postMessage({ type: 'eb-apps', apps: apps || {} }, '*');
+}
+window.addEventListener('message', async e => {
+  const f = $('game-frame'); if (!f || e.source !== f.contentWindow || !e.data || typeof e.data !== 'object') return;
+  if (e.data.type === 'eb-apps?') return appsToPanel(LAST && LAST.apps, true);
+  if (e.data.type === 'eb-app' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(e.data.id || ''))) {
+    const r = await send('app', { id: e.data.id, do: ['dock', 'undock', 'toggle'].includes(e.data.do) ? e.data.do : 'toggle' });
+    f.contentWindow.postMessage({ type: 'eb-app-result', id: e.data.id, result: r }, '*');
+    const st = await send('apps'); if (st && st.apps) { if (LAST) LAST.apps = st.apps; appsToPanel(st.apps, true); }
+  }
+});
+
+// CPU/GPU temperatures for the game panel's header (it can't read sensors itself)
+function sensorsToPanel(s) {
+  const f = $('game-frame'); if (!f || !f.contentWindow || !f.getAttribute('src') || !s) return;
+  const cw = s.cpu && s.cpu.power, gw = s.gpu && s.gpu.power;   // power draw: CPU package + graphics card, in W (null if unknown)
+  f.contentWindow.postMessage({ type: 'eb-sensors', cpu: s.cpu ? s.cpu.temp : null, gpu: s.gpu ? s.gpu.temp : null,
+    cpuW: cw ?? null, gpuW: gw ?? null, totalW: cw != null && gw != null ? cw + gw : null }, '*');
+}
+// a companion app docked across most of the Edge: the board is only a slim strip, so it shows a big Back button + the clock
+function appStrip(apps) {
+  const e = Object.entries(apps || {}).find(([, a]) => a.docked), on = !!(e && (e[1].size === 'most' || innerWidth < 520));
+  document.body.classList.toggle('appstrip', on);
+  let box = $('appstrip');
+  if (!on) { if (box) box.remove(); return; }
+  if (!box) {
+    box = document.createElement('div'); box.id = 'appstrip';
+    box.innerHTML = '<div class="as-time"></div><div class="as-date"></div><button class="as-back"><span class="as-arrow">◀</span><span>Back</span><small></small></button>';
+    box.querySelector('.as-back').addEventListener('click', () => send('app', { id: box.dataset.id, do: 'undock' }));
+    document.body.appendChild(box);
+  }
+  box.dataset.id = e[0]; box.querySelector('small').textContent = e[1].back === 'home' ? e[1].name + ' goes back to its own spot' : e[1].name + ' waits behind the board';
+  const n = new Date(); box.querySelector('.as-time').textContent = n.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  box.querySelector('.as-date').textContent = n.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}

@@ -91,6 +91,17 @@ spare keys for actions that have none, after backing up `actionmaps.xml`. Joysti
 Options › Keybindings › Control Profiles in game. **That replaces your keyboard binds**, so
 "Set up keys" is the gentler choice if you have your own.
 
+## Optional: Warchest button (MINING page)
+
+If you use **Elguapoes Warchest** (a separate Star Citizen mining tool), the Edge Board can show its window on the Edge.
+Switch it on in Edge Board settings › Companion apps; the MINING page's Weapons button then becomes a **Warchest** button
+(Weapons stays on COMBAT and SHIP › POWER). Off by default: nothing changes on the panel until you switch it on.
+
+> **Not affiliated.** This project is **not affiliated with, endorsed by or connected to Elguapoes Warchest or its author in any way whatsoever.**
+> It does **not modify or change Warchest** (no patches, no edits to its files, nothing injected). It only starts the copy of Warchest
+> **you installed yourself** and moves its window onto the Edge, as an easy viewing option. Warchest is **not included** here:
+> download it yourself from its own page: https://github.com/Elguapoe/ElguapoesWarchest-Releases
+
 ## Safety
 
 - Keys are only sent when Star Citizen is the window in front; Self-Destruct and Eject can't be pressed.

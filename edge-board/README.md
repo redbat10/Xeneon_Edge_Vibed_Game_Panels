@@ -175,6 +175,27 @@ The Star Citizen card shows the separate **SC Edge MFD** package (ship data, key
 that package too, then on the Game panels page point the Star Citizen card at its folder if it isn't found by itself.
 Without it the card says so and the rest of the board works as normal.
 
+## Companion apps (optional): Elguapoes Warchest
+
+The board can put a separate program's window on the Edge next to a game panel and take it away again. The one it knows
+about is **Elguapoes Warchest**, a Star Citizen mining tool by another author. It's **off** until you switch it on.
+
+> **Not affiliated.** This project is **not affiliated with, endorsed by or connected to Elguapoes Warchest or its author in any way whatsoever.**
+> It does **not modify or change Warchest** (no patches, no edits to its files, nothing injected). It only starts the copy of Warchest
+> **you installed yourself** and moves its window onto the Edge, as an easy viewing option. Warchest is **not included** here:
+> download it yourself from its own page: https://github.com/Elguapoe/ElguapoesWarchest-Releases
+
+To use it:
+1. Download and run Warchest yourself (link above).
+2. Board settings › **Companion apps** › tick **Elguapoes Warchest**. It finds the program by itself; if not, **Pick its .exe…**.
+3. Choose the **Size** (most of the Edge, two thirds or a third) and what **Back** does: tuck it behind the board (it stays on the
+   Edge, ready for next time) or send it back to its spot on your main screen.
+4. In the Star Citizen panel's **MINING** page, the Weapons button becomes a **Warchest** button (Weapons is still on COMBAT and
+   SHIP › POWER). Tap it to bring Warchest onto the Edge; **◀ Back** on the strip puts it away.
+
+When you touch Warchest on the Edge, the mouse goes back to your main screen when you lift your finger, so Warchest's own screen
+capture (e.g. refinery work orders) lets you draw on your game screen. Switch it off again with the same tick box.
+
 ## Uninstall
 
 Start Menu › Edge Board › **Uninstall Edge Board**, or Windows Settings › Apps › Edge Board. It puts Discord back,

@@ -8,7 +8,7 @@ const BLOCKED = ['v_self_destruct', 'v_eject', 'v_emergency_exit'];
 const SIDE_CARDS = [['speed', 'Speed and heading'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['warnings', 'Warning lights'],
   ['weapons', 'Weapons (combat page)'], ['quantum', 'Quantum travel'], ['countermeasures', 'Countermeasures'], ['vitals', 'Vitals'],
   ['environment', 'Environment / air'], ['location', 'Location'], ['contract', 'Tracked contract'], ['crimestat', 'CrimeStat']];
-const HEADER_ITEMS = [['server', 'Server FPS'], ['shard', 'Shard name'], ['fps', 'Your FPS'], ['ping', 'Ping'], ['sub', 'Mode / seat line']];
+const HEADER_ITEMS = [['server', 'Server FPS'], ['shard', 'Shard name'], ['fps', 'Your FPS'], ['ping', 'Ping'], ['temps', 'CPU / GPU temperatures (from the Edge Board)'], ['power', 'Power draw: CPU + GPU together (from the Edge Board)'], ['sub', 'Mode / seat line']];
 const STATES = [['ON_FOOT', 'On foot / EVA'], ['SEATED', 'Seated, no mode'], ['FLIGHT', 'Flight'], ['COMBAT', 'Combat (guns)'], ['MISSILE', 'Missiles'],
   ['TURRET', 'Turret'], ['MINING', 'Mining'], ['SALVAGE', 'Salvage'], ['SCANNING', 'Scanning'], ['QUANTUM_NAVIGATION', 'Quantum navigation'], ['REFUEL', 'Refuelling']];
 const DEFAULT_AUTO = { ON_FOOT: 'foot', SEATED: 'flight', FLIGHT: 'flight', COMBAT: 'combat', MISSILE: 'combat', TURRET: 'combat', MINING: 'mining',
@@ -17,7 +17,7 @@ const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: tr
 const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['shipColors', 'Colour the panel to match the ship maker'],
   ['shipPictures', 'Show ship pictures on SHIP > STATUS'], ['cursorSwap', 'Ctrl+Alt+E moves the mouse to/from the Edge'], ['keyLabels', 'Show the key on each button'],
   ['standbyClock', 'Clock screen while waiting for the game']];
-const BTN_KEYS = ['a', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
+const BTN_KEYS = ['a', 'a2', 'app', 'appLabel', 'appIcon', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
 
 // ---------- defaults from layout.js ----------
 function btn(b, x, y, w, h, style) {
@@ -76,6 +76,9 @@ function cleanBtn(t, inFolder) {
   const o = { t: 'btn' };
   if (!inFolder) Object.assign(o, cleanBox(t));
   const a = name(t.a); if (a && !BLOCKED.includes(a)) o.a = a;
+  const a2 = name(t.a2); if (o.a && a2 && !BLOCKED.includes(a2)) o.a2 = a2;   // toggle: the 'off' action
+  if (typeof t.app === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(t.app) && (!o.a || str(t.appLabel, 40))) o.app = t.app;   // companion app button: the Edge Board docks that app
+  if (o.app && o.a) { o.appLabel = str(t.appLabel, 40); if (name(t.appIcon)) o.appIcon = t.appIcon; }   // swap tile: the app button while that app is switched on, else this action
   o.label = str(t.label, 40) || '';
   if (name(t.icon)) o.icon = t.icon;
   if (name(t.lit)) o.lit = t.lit; if (name(t.avail)) o.avail = t.avail;

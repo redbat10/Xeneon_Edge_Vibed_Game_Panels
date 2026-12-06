@@ -1,4 +1,5 @@
 # personal settings and run-time files (never published)
+*.local.*
 config.json
 discord.env
 user.cfg

@@ -68,5 +68,18 @@
       "icon": "steam",
       "command": "steam://open/main"
     }
-  ]
+  ],
+  "apps": {
+    "warchest": {
+      "name": "Elguapoes Warchest",
+      "process": "ElguapoesWarchest.exe",
+      "exe": "",
+      "enabled": false,
+      "size": "most",
+      "back": "behind",
+      "home": "https://github.com/Elguapoe/ElguapoesWarchest-Releases",
+      "panel": "Star Citizen panel > MINING",
+      "note": "Optional. A separate program by another author: download it yourself from its GitHub. Not affiliated; the Edge Board only starts it and moves its window, it never changes it."
+    }
+  }
 }

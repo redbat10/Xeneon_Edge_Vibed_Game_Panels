@@ -126,6 +126,16 @@ want. Each game is a **pack**, a folder with a `game.json`, shared as a `.zip`.
 - Panels can't press the Windows key and can't launch programs.
 - Panels run on their own local port (29452), separate from the board's controls, and can't change settings.
 
+## Optional: Elguapoes Warchest on the Edge
+
+The Edge Board can show **Elguapoes Warchest** (a separate Star Citizen mining tool) on the Edge next to the Star Citizen
+panel. It's off by default; see the Edge Board README's "Companion apps" section to switch it on.
+
+> **Not affiliated.** This project is **not affiliated with, endorsed by or connected to Elguapoes Warchest or its author in any way whatsoever.**
+> It does **not modify or change Warchest** (no patches, no edits to its files, nothing injected). It only starts the copy of Warchest
+> **you installed yourself** and moves its window onto the Edge, as an easy viewing option. Warchest is **not included** here:
+> download it yourself from its own page: https://github.com/Elguapoe/ElguapoesWarchest-Releases
+
 ## Things you might worry about
 
 <details>

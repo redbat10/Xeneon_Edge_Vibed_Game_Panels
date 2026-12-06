@@ -9,7 +9,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const fake = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'hwinfo-fake.ps1'), '-Seconds', '40'], { stdio: 'ignore' });
   await wait(4000);
   const srv = spawn(process.execPath, [path.join(ROOT, 'server.js'), '--port', '29460', '--cdp-port', '29461', '--pack-port', '29462'],
-    { cwd: ROOT, env: Object.assign({}, process.env, { EB_TEST_HWINFO: 'Local\\EBTest_HWiNFO' }), stdio: 'ignore' });
+    { cwd: ROOT, env: Object.assign({}, process.env, { EB_TEST_HWINFO: 'Local\\EBTest_HWiNFO', EB_TEST_LHM_URL: 'http://127.0.0.1:9/data.json' }), stdio: 'ignore' });
   let st = null; for (let i = 0; i < 30; i++) { await wait(1000); st = await get('/api/state'); if (st && st.sensors.source.temps !== 'none') break; }
   const s = st && st.sensors;
   ok('auto picks HWiNFO when LibreHardwareMonitor is not running', s && s.source.temps === 'HWiNFO', s && JSON.stringify(s.source));

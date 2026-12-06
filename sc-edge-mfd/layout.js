@@ -10,7 +10,7 @@ const PAGES = [
       { a: 'v_starmap', label: 'Star Map', icon: 'map' },
       { a: 'toggle_flashlight', label: 'Flashlight', icon: 'torch' },
       { a: 'visor_wipe', label: 'Visor Wipe', icon: 'visor' },
-      { a: 'toggleEquipHelmet', label: 'Helmet', icon: 'helmet', lit: 'helmet', on: ['Helmet On', 'helmet'], off: ['Helmet Off', 'head'] },
+      { a: 'toggleAttachHelmet', label: 'Helmet', icon: 'helmet', lit: 'helmet', on: ['Helmet On', 'helmet'], off: ['Helmet Off', 'head'] },
       { a: 'thirdperson', label: '3rd Person', icon: 'cam' },
       { a: 'toggle_lowered', label: 'Lower Weapon', icon: 'lower' },
       { a: 'pc_pit_inventory', label: 'Inventory', icon: 'inventory' },
@@ -84,10 +84,9 @@ const PAGES = [
       { a: 'v_invoke_ping', label: 'Ping', icon: 'ping', hold: true },
     ] },
     { title: 'DOORS · ASSIST', buttons: [
-      { a: 'v_open_all_doors', label: 'Open Doors', icon: 'dooropen' },
-      { a: 'v_close_all_doors', label: 'Close Doors', icon: 'doorclose' },
-      { a: 'v_lock_all_doors', label: 'Lock', icon: 'lock', lit: 'locked', on: ['Locked', 'lock'], off: ['Lock', 'unlock'] },
-      { a: 'v_unlock_all_doors', label: 'Unlock', icon: 'unlock' },
+      // toggles: `a` turns it on, `a2` turns it off; the game's door/lock state picks which (unknown: they alternate)
+      { a: 'v_open_all_doors', a2: 'v_close_all_doors', label: 'Doors', icon: 'dooropen', lit: 'doorsOpen', on: ['Doors Open', 'dooropen'], off: ['Doors Closed', 'doorclose'] },
+      { a: 'v_lock_all_doors', a2: 'v_unlock_all_doors', label: 'Lock', icon: 'lock', lit: 'locked', on: ['Locked', 'lock'], off: ['Unlocked', 'unlock'] },
       { a: 'v_toggle_all_portlocks', label: 'Port Locks', icon: 'port' },
       { a: 'v_ifcs_speed_limiter_toggle', label: 'Speed Limit', icon: 'limiter', lit: 'limiter', on: ['Limiter On', 'limiter'], off: ['Limiter Off', 'limiteroff'] },
       { a: 'v_ifcs_gravity_compensation_toggle', label: 'Grav Comp', icon: 'gcomp', lit: 'gcomp', on: ['Grav Comp On', 'gcomp'], off: ['Grav Comp Off', 'gcompoff'] },
@@ -145,7 +144,8 @@ const PAGES = [
       { a: 'v_lights', label: 'Lights', icon: 'lights', lit: 'lights', on: ['Lights On', 'lights'], off: ['Lights Off', 'lightsoff'] },
       { a: 'v_toggle_landing_system', label: 'Gear', icon: 'gear', lit: 'gear', on: ['Gear Down', 'gear'], off: ['Gear Up', 'gearup'] },
       { a: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', lit: 'pwrShd', on: ['Shields On', 'shield'], off: ['Shields Off', 'shieldoff'] },
-      { a: 'v_power_toggle_weapons', label: 'Weapons', icon: 'gun', lit: 'pwrWpn', on: ['Weapons On', 'gun'], off: ['Weapons Off', 'gunoff'] },
+      // becomes a Warchest button when you switch Warchest on in Edge Board settings > Companion apps (Weapons is also on COMBAT and SHIP > POWER)
+      { a: 'v_power_toggle_weapons', label: 'Weapons', icon: 'gun', lit: 'pwrWpn', on: ['Weapons On', 'gun'], off: ['Weapons Off', 'gunoff'], app: 'warchest', appLabel: 'Warchest', appIcon: 'chest' },
     ] },
   ] },
   { id: 'salvage', label: 'SALVAGE', icon: 'salvage', groups: [
@@ -245,4 +245,7 @@ const PAGES = [
     ] },
   ] },
 ];
+// layout.local.js (optional, your own, never shared): changes to these defaults just for your PC, e.g. a companion app button.
+// It exports a function that gets PAGES and edits it in place.
+try { require('./layout.local.js')(PAGES); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') console.error('layout.local.js:', e.message); }
 module.exports = { PAGES };

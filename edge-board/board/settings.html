@@ -86,6 +86,14 @@
     <label class="sw"><input type="checkbox" id="sc_auto_open"> Open the Star Citizen panel when the game starts</label>
   </div>
 
+  <div id="appsbox" class="hidden">
+  <h3>Companion apps</h3>
+  <p class="note">Programs a game panel may dock on the Edge next to it with a button (like Discord). Only the ones listed here
+    (from <code>apps.local.json</code>), only if switched on. The board starts it if it isn't running, puts it back where it was when you
+    tap again or the game closes, and hands the keyboard back to your game. With Discord docked too, it takes a third on the other side.</p>
+  <div id="appslist"></div>
+  </div>
+
   <h3>Weather</h3>
   <p class="note">Free forecast from open-meteo.com (no account). Only your town's coordinates are sent.</p>
   <div class="line">Town: <input type="text" id="city" placeholder="e.g. your town"> <button class="btn" id="find">Find</button>
@@ -137,6 +145,7 @@ function show(c, sensors) {
   screens(conf.screen);
   $('discord_third').value = conf.discord_third; $('accent').value = conf.accent; $('volume_step').value = String(conf.volume_step);
   $('units').value = conf.weather.units || 'F';
+  showApps(conf.apps || {});
   const sc = conf.games.starcitizen; $('sc_enabled').checked = sc.enabled !== false; $('sc_auto_open').checked = sc.auto_open !== false;
   $('place').textContent = conf.weather.name ? 'Now: ' + conf.weather.name : 'No town set';
   $('apps').innerHTML = ''; (conf.launchers || []).forEach(appRow);
@@ -182,6 +191,29 @@ $('add').onclick = () => appRow({ icon: 'app' });
 // one click for friends who'd rather keep iCUE: board off (iCUE widgets of ours show "Edge Board off"); undo with the master switch
 $('offkeep').onclick = async () => { if (!confirm('Turn the Edge Board off? iCUE keeps the screen. Our iCUE buttons show "off" until you switch it back on here (or uninstall it: Start Menu › Edge Board › Uninstall).')) return;
   conf.enabled = false; conf.mode = 'icue'; const r = await post('/api/config', conf); if (r.ok) { show(r.conf); saved(); } };
+// companion apps: one row each (switch, size, where its .exe is: picked by you or found by the board)
+function showApps(apps) {
+  const ids = Object.keys(apps); $('appsbox').classList.toggle('hidden', !ids.length); const list = $('appslist'); list.innerHTML = '';
+  for (const id of ids) {
+    const a = apps[id], r = document.createElement('div'); r.dataset.app = id; r.style.marginBottom = '10px';
+    r.innerHTML = '<div class="line"><label class="sw"><input type="checkbox" class="en"> <b class="nm"></b> <span class="dim pn"></span></label> &nbsp; Size ' +
+      '<select class="sz"><option value="most">most of the Edge (a strip with a Back button stays)</option><option value="two-thirds">two thirds of the Edge</option><option value="third">a third of the Edge</option></select></div>' +
+      '<div class="line">Back button <select class="bk"><option value="behind">tucks it behind the board (it stays on the Edge, ready for next time)</option><option value="home">sends it back to its spot on the main screen</option></select></div>' +
+      '<div class="line">Program <span class="exe dim">looking…</span> <button class="btn small pk">Pick its .exe…</button> <button class="btn small au">Find it</button></div>' +
+      '<p class="note hm"></p>';
+    r.querySelector('.nm').textContent = a.name; r.querySelector('.pn').textContent = a.panel ? '(' + a.panel + ')' : '';
+    r.querySelector('.en').checked = a.enabled !== false; r.querySelector('.sz').value = a.size || 'most'; r.querySelector('.bk').value = a.back || 'behind';
+    const ex = r.querySelector('.exe'); ex.dataset.path = a.exe || '';
+    if (a.home) { const l = document.createElement('a'); l.href = a.home; l.target = '_blank'; l.style.color = 'var(--accent)'; l.textContent = a.home;
+      const hm = r.querySelector('.hm'); hm.append('Optional. A separate program by another author: the Edge Board is not affiliated with it in any way, and does not modify or change it. ' +
+        'It only starts it and moves its window onto the Edge, as an easy way to view it. Download it yourself from '); hm.append(l); }
+    const showExe = async () => { if (ex.dataset.path) { ex.textContent = ex.dataset.path + ' (picked)'; return; }
+      const f = await post('/api/app-exe', { id }).catch(() => null); ex.textContent = f && f.path ? f.path + ' (found)' : 'not found on this PC: install it, or pick its .exe'; };
+    r.querySelector('.pk').onclick = async () => { const f = await post('/api/app-exe', { id, pick: true }); if (f && f.ok) { ex.dataset.path = f.path; showExe(); $('saved').textContent = 'Not saved yet'; } };
+    r.querySelector('.au').onclick = () => { ex.dataset.path = ''; showExe(); $('saved').textContent = 'Not saved yet'; };
+    list.appendChild(r); showExe();
+  }
+}
 $('reset').onclick = async () => { if (confirm('Put every setting back to the defaults?')) { const r = await post('/api/config/reset'); show(r.conf); saved(); } };
 function saved() { $('saved').textContent = 'Saved ✓'; setTimeout(() => $('saved').textContent = '', 2500); }
 $('save').onclick = async () => {
@@ -192,6 +224,9 @@ $('save').onclick = async () => {
   conf.screen = $('screen').value; conf.sensors.source = $('src').value; conf.sensors.fps = $('fpsrc').value;
   conf.discord_third = $('discord_third').value; conf.accent = $('accent').value;
   conf.volume_step = parseInt($('volume_step').value, 10); conf.weather.units = $('units').value;
+  conf.apps = conf.apps || {};
+  document.querySelectorAll('#appslist [data-app]').forEach(r => { const id = r.dataset.app;
+    conf.apps[id] = Object.assign({}, conf.apps[id], { enabled: r.querySelector('.en').checked, size: r.querySelector('.sz').value, back: r.querySelector('.bk').value, exe: r.querySelector('.exe').dataset.path || '' }); });
   conf.games.starcitizen.enabled = $('sc_enabled').checked; conf.games.starcitizen.auto_open = $('sc_auto_open').checked;
   conf.launchers = [...document.querySelectorAll('#apps tr')].map(tr => ({ name: tr.querySelector('.n').value.trim(),
     icon: tr.querySelector('.i').value.trim() || 'app', command: tr.querySelector('.c').value.trim() })).filter(a => a.name && a.command);

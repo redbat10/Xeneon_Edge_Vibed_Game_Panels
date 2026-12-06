@@ -105,7 +105,8 @@ function routeFor(name) {
 let CUSTOM = custom.load(HERE, PAGES);
 function withRoute(t) {
   const o = { ...t };
-  if (t.t === 'btn' && t.a) { const c = comboFor(t.a); o.route = routeFor(t.a); o.kb = c ? c.kb : ''; }
+  if (t.t === 'btn' && t.app) o.route = 'app';   // companion app (set up in the Edge Board): the board docks it, no game key
+  else if (t.t === 'btn' && t.a) { const c = comboFor(t.a); o.route = routeFor(t.a); o.kb = c ? c.kb : ''; }
   else if (t.t === 'btn') o.route = 'status';
   if (t.items) o.items = t.items.map(withRoute);
   return o;
