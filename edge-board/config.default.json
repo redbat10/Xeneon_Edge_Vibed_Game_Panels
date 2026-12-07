@@ -5,7 +5,7 @@
   "accent": "#ff8a1f",
   "volume_step": 5,
   "discord_third": "right",
-  "discord_hide_members": true,
+  "discord_hide_members": false,
   "pointer_return": true,
   "screen": "auto",
   "widgets": {

@@ -10,7 +10,7 @@ const SLOTS = "[{'key':'left','value':'Left third'},{'key':'middle','value':'Mid
 const P = {
   dockSlot: `<meta name="x-icue-property" content="dockSlot" data-label="'Discord goes to'" data-type="combobox" data-default="'right'" data-values="${SLOTS}" />`,
   buttonSide: `<meta name="x-icue-property" content="buttonSide" data-label="'Button side'" data-type="combobox" data-default="'right'" data-values="[{'key':'left','value':'Left'},{'key':'right','value':'Right'}]" />`,
-  hideMembers: `<meta name="x-icue-property" content="hideMembers" data-label="'Hide Discord member list while it is down'" data-type="switch" data-default="true" />`,
+  hideMembers: `<meta name="x-icue-property" content="hideMembers" data-label="'Hide Discord member list while it is down'" data-type="switch" data-default="false" />`,
   mouseHotkey: `<meta name="x-icue-property" content="mouseHotkey" data-label="'Ctrl+Alt+E moves the mouse between screens'" data-type="switch" data-default="true" />`,
   mouseBack: `<meta name="x-icue-property" content="mouseBack" data-label="'Put the mouse back after touching Discord'" data-type="switch" data-default="true" />`,
   use24h: `<meta name="x-icue-property" content="use24h" data-label="'24-hour clock'" data-type="switch" data-default="false" />`,
@@ -80,7 +80,7 @@ ${metas}
   // The Discord button asks the Edge Discord Dock helper on this PC (127.0.0.1:${PORT}) to move Discord.
   var KIND = '${w.id}', API = 'http://127.0.0.1:${PORT}';
   function g(name, def) { try { var v = window[name]; return (v === undefined || v === null || v === '') ? def : v; } catch (e) { return def; } }
-  function opts() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', true) ? 1 : 0) + '&hotkey=' + (g('mouseHotkey', true) ? 1 : 0) + '&mouseback=' + (g('mouseBack', true) ? 1 : 0); }
+  function opts() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', false) ? 1 : 0) + '&hotkey=' + (g('mouseHotkey', true) ? 1 : 0) + '&mouseback=' + (g('mouseBack', true) ? 1 : 0); }
   function apply() {
     var r = document.documentElement.style;
     r.setProperty('--txt', g('textColor', '#ffffff')); r.setProperty('--acc', g('accentColor', '#ff8a1f')); r.setProperty('--bg', g('backgroundColor', '#000000'));
@@ -131,7 +131,7 @@ for (const w of Object.values(WIDGETS)) {
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
     author: 'Edge Discord Dock (fan project)', id: 'com.edgediscorddock.' + w.id, name: 'Edge Discord - ' + w.name,
     description: w.name + '. Tap the Discord button to move your Discord window onto the Edge and back. Needs the Edge Discord Dock helper running on this PC. Not affiliated with Discord or Corsair.',
-    version: (() => { const m = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000); return '1.' + Math.floor(m / 1440) + '.' + (m % 1440); })(),   // always rising preview_icon: 'resources/icon.svg', min_framework_version: '1.0.0', min_app_version: '5.47',
+    version: (() => { const m = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000); return '1.' + Math.floor(m / 1440) + '.' + (m % 1440); })(),preview_icon: 'resources/icon.svg', min_framework_version: '1.0.0', min_app_version: '5.47',   // version always rises
     os: [{ platform: 'windows' }], supported_devices: [{ type: 'dashboard_lcd' }], interactive: true,
     permissions: [{ type: 'url', domain: '127.0.0.1', port: PORT }],
   }, null, 2));

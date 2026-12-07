@@ -11,7 +11,7 @@
   <meta name="x-icue-property" content="rowDock" data-label="'Discord dock'" data-type="switch" data-default="true" />
   <meta name="x-icue-property" content="rowGames" data-label="'Games'" data-type="switch" data-default="true" />
   <meta name="x-icue-property" content="dockSlot" data-label="'Discord goes to'" data-type="combobox" data-default="'right'" data-values="[{'key':'left','value':'Left third'},{'key':'middle','value':'Middle third'},{'key':'right','value':'Right third'}]" />
-  <meta name="x-icue-property" content="hideMembers" data-label="'Hide Discord\'s member list while it is down'" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="hideMembers" data-label="'Hide Discord\'s member list while it is down (English Discord only)'" data-type="switch" data-default="false" />
   <meta name="x-icue-property" content="accent" data-label="'Accent colour'" data-type="color" data-default="'#ff8a1f'" />
   <meta name="x-icue-property" content="textColor" data-label="'Text colour'" data-type="color" data-default="'#ffffff'" />
   <meta name="x-icue-property" content="tileColor" data-label="'Tile colour'" data-type="color" data-default="'#0d0d0d'" />
@@ -168,7 +168,7 @@ function readFps() { if (!FP || !$('fps')) return; if (!g('showFps', true)) { $(
 var ST = null;
 function call(name, qs, post) { return fetch(API + name + (qs ? '?' + qs : ''), { method: post ? 'POST' : 'GET', cache: 'no-store' })
   .then(function (r) { return r.json(); }).then(function (s) { ST = s; paint(); return s; }).catch(function () { ST = null; paint(); }); }
-function dockQs() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', true) ? 1 : 0); }
+function dockQs() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', false) ? 1 : 0); }
 function btn(id, ico, label, onTap) { var b = document.createElement('button'); b.id = id; b.innerHTML = '<span class="ico" data-ico="' + ico + '"></span><em></em>';
   b.querySelector('em').textContent = label; b.addEventListener('click', onTap); return b; }
 function buildButtons() {

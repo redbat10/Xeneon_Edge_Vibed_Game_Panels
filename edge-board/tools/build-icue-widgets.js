@@ -21,7 +21,7 @@ const combo = (name, label, def, list) => prop(name, label, 'combobox', q(def), 
 const sensor = (name, label, def) => prop(name, label, 'sensors-combobox', def);
 const P = {
   dockSlot: combo('dockSlot', 'Discord goes to', 'right', [['left', 'Left third'], ['middle', 'Middle third'], ['right', 'Right third']]),
-  hideMembers: prop('hideMembers', "Hide Discord's member list while it is down", 'switch', 'true'),
+  hideMembers: prop('hideMembers', "Hide Discord's member list while it is down (English Discord only)", 'switch', 'false'),
   showGames: prop('showGames', 'Games button', 'switch', 'true'),
   showDiscord: prop('showDiscord', 'Discord button', 'switch', 'true'),
   layout: combo('layout', 'Buttons', 'row', [['row', 'Side by side'], ['column', 'Stacked']]),
@@ -221,7 +221,7 @@ function readFps() { if (!FP || !$('fps')) return; if (!g('showFps', true)) { $(
 var ST = null;
 function call(name, qs, post) { return fetch(API + name + (qs ? '?' + qs : ''), { method: post ? 'POST' : 'GET', cache: 'no-store' })
   .then(function (r) { return r.json(); }).then(function (s) { ST = s; paint(); return s; }).catch(function () { ST = null; paint(); }); }
-function dockQs() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', true) ? 1 : 0); }
+function dockQs() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', false) ? 1 : 0); }
 function btn(id, ico, label, onTap) { var b = document.createElement('button'); b.id = id; b.innerHTML = '<span class="ico" data-ico="' + ico + '"></span><em></em>';
   b.querySelector('em').textContent = label; b.addEventListener('click', onTap); return b; }
 function buildButtons() {

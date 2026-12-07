@@ -6,7 +6,7 @@
   <title>'Edge Discord - Discord Button'</title>
   <link rel="icon" href="resources/icon.svg" type="image/svg+xml" />
   <meta name="x-icue-property" content="dockSlot" data-label="'Discord goes to'" data-type="combobox" data-default="'right'" data-values="[{'key':'left','value':'Left third'},{'key':'middle','value':'Middle third'},{'key':'right','value':'Right third'},{'key':'left2','value':'Left two-thirds'},{'key':'right2','value':'Right two-thirds'},{'key':'full','value':'Whole Edge'}]" />
-  <meta name="x-icue-property" content="hideMembers" data-label="'Hide Discord member list while it is down'" data-type="switch" data-default="true" />
+  <meta name="x-icue-property" content="hideMembers" data-label="'Hide Discord member list while it is down'" data-type="switch" data-default="false" />
   <meta name="x-icue-property" content="mouseBack" data-label="'Put the mouse back after touching Discord'" data-type="switch" data-default="true" />
   <meta name="x-icue-property" content="mouseHotkey" data-label="'Ctrl+Alt+E moves the mouse between screens'" data-type="switch" data-default="true" />
   <meta name="x-icue-property" content="textColor" data-label="'Text colour'" data-type="color" data-default="'#ffffff'" />
@@ -25,7 +25,7 @@
   // The Discord button asks the Edge Discord Dock helper on this PC (127.0.0.1:29432) to move Discord.
   var KIND = 'button', API = 'http://127.0.0.1:29432';
   function g(name, def) { try { var v = window[name]; return (v === undefined || v === null || v === '') ? def : v; } catch (e) { return def; } }
-  function opts() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', true) ? 1 : 0) + '&hotkey=' + (g('mouseHotkey', true) ? 1 : 0) + '&mouseback=' + (g('mouseBack', true) ? 1 : 0); }
+  function opts() { return 'slot=' + encodeURIComponent(g('dockSlot', 'right')) + '&members=' + (g('hideMembers', false) ? 1 : 0) + '&hotkey=' + (g('mouseHotkey', true) ? 1 : 0) + '&mouseback=' + (g('mouseBack', true) ? 1 : 0); }
   function apply() {
     var r = document.documentElement.style;
     r.setProperty('--txt', g('textColor', '#ffffff')); r.setProperty('--acc', g('accentColor', '#ff8a1f')); r.setProperty('--bg', g('backgroundColor', '#000000'));

@@ -3,7 +3,7 @@
   "id": "com.edgeboard.buttons",
   "name": "Edge Board - Discord + Games",
   "description": "Discord and Games buttons in the Edge Board style. Discord moves your real Discord onto the Edge; Games opens the Edge Board game panels over iCUE. Needs the Edge Board running on this PC. Free, public domain; not affiliated with Corsair.",
-  "version": "2.340.6",
+  "version": "2.340.104",
   "preview_icon": "resources/icon.svg",
   "min_framework_version": "1.0.0",
   "min_app_version": "5.47",

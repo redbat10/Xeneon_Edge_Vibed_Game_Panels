@@ -45,7 +45,7 @@ public class Dock : Form {
   NotifyIcon tray;
   bool docked = false;            // Discord is down on the Edge (docked-only features are on)
   string slot = "right";          // where Discord goes: left | middle | right | left2 | right2 | full
-  bool hideMembers = true;        // widget setting: hide Discord's member list while docked
+  bool hideMembers = false;       // off unless the widget switches it on (English Discord only). widget setting: hide Discord's member list while docked
   bool mouseBack = true;          // widget setting: pointer goes home after touching the Edge
   bool hotkeyWanted = true;       // widget setting: Ctrl+Alt+E while docked
   bool hotkeyOn = false, touchOn = false;
