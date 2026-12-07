@@ -1,0 +1,151 @@
+#!/usr/bin/python3
+"""edge-discord-members: hide Discord's member list while Discord is docked on the Edge, and show it again after.
+Part of Edge Board (Unlicense). Used by edge-discord-dock; runs once and exits.
+
+    edge-discord-members status   shown / hidden (looks at the Discord window)
+    edge-discord-members hide     hide it, if it's showing (remembers that it did)
+    edge-discord-members show     show it again, but only if 'hide' hid it
+    edge-discord-members toggle   press Discord's toggle once
+
+How: Discord's own shortcut Ctrl+U ("toggle member list"). Discord ignores keys sent straight to its window, so
+Discord is brought to the front for a moment, the key is pressed, and the window you were in gets focus back.
+Whether the list is showing is read from the window picture (the member list has a full-height divider line).
+Nothing runs in the background. Switch: "discord_hide_members": false in ~/.config/edge-board/config.json.
+"""
+import ctypes
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk  # noqa: E402
+
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "edge-board"
+MARK = CACHE / "discord-members-hidden"     # exists only while WE hid the list
+
+
+def run(args):
+    return subprocess.run(args, capture_output=True, text=True).stdout
+
+
+def discord_window():
+    for line in reversed(run(["wmctrl", "-lx"]).splitlines()):
+        p = line.split()
+        if len(p) > 2 and "discord" in p[2].lower():
+            return p[0]
+    return None
+
+
+def geometry(win):
+    g = {}
+    for line in run(["xwininfo", "-id", win]).splitlines():
+        k, _, v = line.strip().partition(":")
+        if k in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"):
+            g[k] = int(v)
+    ext = [int(v) for v in run(["xprop", "-id", win, "_GTK_FRAME_EXTENTS"]).replace(",", " ").split() if v.isdigit()]
+    l, r, t, b = (ext[-4:] if len(ext) >= 4 else [0, 0, 0, 0])   # invisible shadow border around Discord
+    return (g["Absolute upper-left X"] + l, g["Absolute upper-left Y"] + t,
+            g["Width"] - l - r, g["Height"] - t - b)
+
+
+def shown(win):
+    """True/False from the picture of the window; None if it can't tell (window covered, minimised...)."""
+    x, y, w, h = geometry(win)
+    if w < 400 or h < 300:
+        return None
+    pb = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), x, y, w, h)
+    if pb is None:
+        return None
+    n, rs, px = pb.get_n_channels(), pb.get_rowstride(), pb.get_pixels()
+
+    def lum(cx, cy):
+        i = cy * rs + cx * n
+        return (px[i] * 3 + px[i + 1] * 6 + px[i + 2]) // 10
+
+    ys = range(110, h - 20, 3)
+    best = 0.0
+    for cx in range(int(w * 0.5), w - 150):
+        hits = 0
+        for cy in ys:
+            c, a, b2, a2, b4 = lum(cx, cy), lum(cx - 2, cy), lum(cx + 2, cy), lum(cx - 4, cy), lum(cx + 4, cy)
+            if abs(c - a) > 6 and abs(c - b2) > 6 and abs(a - a2) < 6 and abs(b2 - b4) < 6:
+                hits += 1
+        best = max(best, hits / len(ys))
+    if best > 0.7:
+        return True
+    if best < 0.3:
+        return False
+    return None
+
+
+def press(win):
+    """Ctrl+U in Discord: focus it for a moment, press with XTest, give focus back."""
+    X = ctypes.CDLL("libX11.so.6")
+    T = ctypes.CDLL("libXtst.so.6")
+    X.XOpenDisplay.restype = ctypes.c_void_p
+    X.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    X.XStringToKeysym.restype = ctypes.c_ulong
+    X.XStringToKeysym.argtypes = [ctypes.c_char_p]
+    X.XKeysymToKeycode.restype = ctypes.c_ubyte
+    X.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    X.XFlush.argtypes = [ctypes.c_void_p]
+    T.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    d = X.XOpenDisplay(None)
+    prev = (run(["xprop", "-root", "_NET_ACTIVE_WINDOW"]).split() or ["0x0"])[-1]
+    run(["wmctrl", "-i", "-a", win])
+    time.sleep(0.25)
+    ctrl = X.XKeysymToKeycode(d, X.XStringToKeysym(b"Control_L"))
+    u = X.XKeysymToKeycode(d, X.XStringToKeysym(b"u"))
+    for kc, down in ((ctrl, 1), (u, 1), (u, 0), (ctrl, 0)):
+        T.XTestFakeKeyEvent(d, kc, down, 0)
+        X.XFlush(d)
+        time.sleep(0.03)
+    time.sleep(0.2)
+    try:
+        if int(prev, 16) not in (0, int(win, 16)):
+            run(["wmctrl", "-i", "-a", prev])
+    except ValueError:
+        pass
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    win = discord_window()
+    if not win:
+        print("Discord isn't open")
+        return 1
+    if cmd == "status":
+        print({True: "shown", False: "hidden", None: "unknown"}[shown(win)])
+    elif cmd == "toggle":
+        press(win)
+        print("toggled")
+    elif cmd == "hide":
+        s = shown(win)
+        if s is True:
+            press(win)
+            time.sleep(0.4)
+            CACHE.mkdir(parents=True, exist_ok=True)
+            MARK.write_text(win)
+            print("member list hidden" if shown(win) is False else "pressed Ctrl+U (couldn't confirm it's hidden)")
+        else:
+            print("member list already hidden" if s is False else "can't see the Discord window; left it alone")
+    elif cmd == "show":
+        if not MARK.exists():
+            print("nothing to do (Edge Board didn't hide it)")
+            return 0
+        MARK.unlink()
+        if shown(win) is not True:
+            press(win)
+            print("member list shown again")
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

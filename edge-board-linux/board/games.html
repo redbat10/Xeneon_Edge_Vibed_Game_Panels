@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edge Board: game panels</title>
+<!-- The Game panels window (edge-board --games): install a pack (.zip or folder, you see what's inside first), make a
+     button panel without code, remove or share packs. Packs live in ~/.local/share/edge-board/games/. -->
+<style>
+  :root { --accent: #ff8a1f; --line: #2a2a2a; --dim: #9a9a9a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 30px 40px; background: #0b0b0b; color: #eee; font: 15px/1.45 "Ubuntu", "Noto Sans", sans-serif; }
+  h1 { color: var(--accent); letter-spacing: 3px; font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 26px 0 10px; color: #fff; }
+  .note { color: var(--dim); margin: 0 0 10px; }
+  .btn { background: #1d1d1d; color: #fff; border: 1px solid #333; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+  .btn.danger:hover { border-color: #ff3b30; color: #ff8a80; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .pack { display: flex; gap: 16px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin: 8px 0; background: #111; }
+  .pack img, .pack .noimg { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: #1a1a1a; flex: none; }
+  .pack .t { flex: 1; min-width: 0; }
+  .pack b { font-size: 17px; }
+  .pack .d { color: var(--dim); }
+  .bad { color: #ff8a80; }
+  .ok { color: #7ee2a0; }
+  #preview, #maker { border: 1px solid var(--accent); border-radius: 12px; padding: 16px; margin-top: 12px; background: #131008; }
+  #preview ul { max-height: 160px; overflow: auto; margin: 6px 0; color: var(--dim); }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 4px 6px; text-align: left; vertical-align: middle; }
+  th { color: var(--dim); font-weight: normal; }
+  input[type=text], input[type=number], select { background: #1a1a1a; color: #fff; border: 1px solid #333; border-radius: 6px; padding: 6px 8px; font: inherit; width: 100%; }
+  input[type=color] { width: 44px; height: 32px; background: none; border: 0; }
+  .keys { font-family: monospace; }
+  .rec { background: #5a0c0c !important; border-color: #ff3b30 !important; }
+  .hidden { display: none !important; }
+  #msg { margin-left: 12px; }
+</style>
+</head>
+<body>
+  <h1>GAME PANELS</h1>
+  <p class="note">A game panel is what the Edge shows while you play: buttons that press the game's keys. Each game is a
+    <b>pack</b> (a folder with a <code>game.json</code>, shared as a .zip). Same format as the Windows Edge Board.
+    Keys only ever go to that game, and only while its window is in front.</p>
+  <div class="row">
+    <button class="btn primary" id="b-zip">Install a game panel (.zip)…</button>
+    <button class="btn" id="b-folder">Install from a folder…</button>
+    <button class="btn" id="b-new">+ Make a new panel</button>
+    <span id="msg"></span>
+  </div>
+
+  <div id="preview" class="hidden"></div>
+
+  <div id="maker" class="hidden">
+    <h2 style="margin-top:0" id="m-title">Make a button panel</h2>
+    <table>
+      <tr><th style="width:150px">Name</th><td><input type="text" id="m-name" maxlength="40" placeholder="My Game"></td></tr>
+      <tr><th>Id</th><td><input type="text" id="m-id" maxlength="40" placeholder="my-game (lowercase, numbers, dashes)"></td></tr>
+      <tr><th>Game program</th><td><input type="text" id="m-process" maxlength="80" placeholder="MyGame.exe (Steam Proton/Wine games) or the Linux program name">
+        <div class="note" style="margin:4px 0 0">How the board knows the game is running. For a Steam game running through Proton, use the
+          Windows .exe name (it shows in <code>ps -eo args | grep -i exe</code> while the game runs). Use an .exe name if
+          friends on Windows should use the same pack.</div></td></tr>
+      <tr><th>Columns</th><td><input type="number" id="m-cols" min="2" max="12" value="6" style="width:90px"></td></tr>
+    </table>
+    <h2>Buttons</h2>
+    <p class="note">Keys: click <b>Record</b> and press the key (with Ctrl/Shift/Alt if you want). <b>Hold ms</b> is for binds the game
+      wants held (30-1500). Buttons with a group name get their own box on the Edge.</p>
+    <table id="m-buttons"><tr><th>Label</th><th>Keys</th><th></th><th>Icon</th><th>Group</th><th>Colour</th><th>Hold ms</th><th></th></tr></table>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="m-add">+ Add button</button>
+      <button class="btn primary" id="m-save">Save panel</button>
+      <button class="btn" id="m-cancel">Close</button>
+      <span id="m-msg"></span>
+    </div>
+  </div>
+
+  <h2>Installed</h2>
+  <div id="list"></div>
+  <p class="note" id="folder"></p>
+
+<script>
+'use strict';
+const send = (action, arg) => window.webkit.messageHandlers.edge.postMessage({ action, arg });
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let KEYS = [], PACKS = [];
+function say(t, bad) { $('msg').innerHTML = '<span class="' + (bad ? 'bad' : 'ok') + '">' + esc(t) + '</span>'; }
+
+window.edgePackList = (d) => {
+  PACKS = d.packs || []; KEYS = d.keys || [];
+  const box = $('list'); box.innerHTML = '';
+  if (!PACKS.length) box.innerHTML = '<p class="note">No game panels yet. Install one, or make one.</p>';
+  for (const p of PACKS) {
+    const el = document.createElement('div'); el.className = 'pack';
+    el.innerHTML = (p.icon ? '<img alt="">' : '<div class="noimg"></div>') +
+      '<div class="t"><b>' + esc(p.name) + '</b> <span class="d">' + esc(p.version) + (p.author ? ' · by ' + esc(p.author) : '') + '</span><br>' +
+      '<span class="d">Watches <code>' + esc(p.process) + '</code> · ' + (p.panel.type === 'buttons' ? 'button panel (' + p.panel.buttons.length + ' buttons)' : 'web page panel') + '</span>' +
+      (p.problems.length ? '<br><span class="bad">Problems: ' + esc(p.problems.join('; ')) + '</span>' : '') + '</div>' +
+      (p.panel.type === 'buttons' ? '<button class="btn" data-a="edit">Edit</button>' : '') +
+      '<button class="btn" data-a="share">Share…</button><button class="btn danger" data-a="remove">Remove</button>';
+    if (p.icon) el.querySelector('img').src = p.icon;
+    el.querySelectorAll('button').forEach(b => b.onclick = () => {
+      if (b.dataset.a === 'remove') { if (confirm('Remove the "' + p.name + '" panel?')) send('pack_remove', p.id); }
+      else if (b.dataset.a === 'share') send('pack_share', p.id);
+      else editPack(p);
+    });
+    box.appendChild(el);
+  }
+  if (d.edit) { const p = PACKS.find(x => x.id === d.edit); if (p) editPack(p); }
+};
+window.edgePackPreview = (r) => {
+  const box = $('preview'); box.classList.remove('hidden');
+  if (!r.game) { box.innerHTML = '<b class="bad">Can\'t install this: ' + esc(r.why) + '</b> <button class="btn" id="pv-x">Close</button>'; $('pv-x').onclick = () => box.classList.add('hidden'); return; }
+  const g = r.game;
+  box.innerHTML = '<h2 style="margin-top:0">' + esc(g.name) + ' <span class="note">' + esc(g.version) + (g.author ? ' · by ' + esc(g.author) : '') + '</span></h2>' +
+    (g.description ? '<p>' + esc(g.description) + '</p>' : '') +
+    '<p>Watches the game <code>' + esc(g.process) + '</code>. Its buttons press keys <b>only in that game, only while it is the window in front</b>.<br>' +
+    (g.panel.type === 'buttons' ? 'Button panel: ' + g.panel.buttons.length + ' buttons (no code).' : 'Web page panel: its own page, shown in a separate view that can only load the pack\'s own files and press keys in this game (no internet, no other programs).') +
+    '<br>It does <b>not</b> run any program on your PC (the Linux board never runs programs from a pack).</p>' +
+    '<p>' + r.count + ' files, ' + (r.bytes / 1024).toFixed(1) + ' KB' + (r.replaces ? ' · <b>replaces</b> the installed panel with the same id "' + esc(g.id) + '"' : '') + '</p>' +
+    '<ul>' + r.files.map(f => '<li>' + esc(f) + '</li>').join('') + '</ul>' +
+    (r.problems.length ? '<p class="bad"><b>Not installable:</b><br>' + r.problems.map(esc).join('<br>') + '</p>' : '') +
+    '<div class="row">' + (r.problems.length ? '' : '<button class="btn primary" id="pv-ok">Install</button>') + '<button class="btn" id="pv-x">Cancel</button></div>';
+  if ($('pv-ok')) $('pv-ok').onclick = () => { send('pack_install'); box.classList.add('hidden'); };
+  $('pv-x').onclick = () => box.classList.add('hidden');
+};
+window.edgePackDone = (r) => {
+  if (r.what === 'saved') {
+    $('m-msg').innerHTML = r.ok ? '<span class="ok">Saved ✓ It\'s in the Games menu on the Edge.</span>' : '<span class="bad">' + esc((r.problems || []).join('; ')) + '</span>';
+  } else if (!r.ok) say(r.why || 'Something went wrong', true);
+  else say(r.what === 'shared' ? 'Saved for sharing: ' + r.file + ' (your PC\'s own paths are left out)' : 'Done: ' + r.what + ' "' + r.id + '"');
+  send('pack_list');
+};
+
+// ---- the button panel maker
+let recBtn = null;
+function buttonRow(b) {
+  b = b || {};
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td><input type="text" class="l" maxlength="30"></td><td><input type="text" class="k keys" placeholder="KeyM"></td>' +
+    '<td><button class="btn r">Record</button></td><td><input type="text" class="i" maxlength="20" placeholder="map"></td>' +
+    '<td><input type="text" class="g" maxlength="30"></td><td><input type="color" class="c"></td>' +
+    '<td><input type="number" class="m" min="30" max="1500" step="10" style="width:90px"></td><td><button class="btn danger x">✕</button></td>';
+  tr.querySelector('.l').value = b.label || ''; tr.querySelector('.k').value = b.keys || ''; tr.querySelector('.i').value = b.icon || '';
+  tr.querySelector('.g').value = b.group || ''; tr.querySelector('.c').value = b.color || '#ff8a1f'; tr.querySelector('.m').value = b.ms || 100;
+  tr.querySelector('.x').onclick = () => tr.remove();
+  tr.querySelector('.r').onclick = (e) => { if (recBtn) recBtn.classList.remove('rec'); recBtn = e.target; recBtn.classList.add('rec'); recBtn.textContent = 'Press a key…'; };
+  $('m-buttons').appendChild(tr);
+}
+document.addEventListener('keydown', (ev) => {
+  if (!recBtn) return;
+  ev.preventDefault();
+  const mods = ['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight'];
+  if (mods.includes(ev.code)) return;              // wait for the real key
+  if (!KEYS.includes(ev.code)) { $('m-msg').innerHTML = '<span class="bad">' + esc(ev.code) + ' can\'t be sent (not a game key)</span>'; }
+  else {
+    const held = [];
+    if (ev.ctrlKey) held.push('ControlLeft'); if (ev.shiftKey) held.push('ShiftLeft'); if (ev.altKey) held.push('AltLeft');
+    recBtn.closest('tr').querySelector('.k').value = held.concat(ev.code).join('+');
+  }
+  recBtn.classList.remove('rec'); recBtn.textContent = 'Record'; recBtn = null;
+}, true);
+function editPack(p) {
+  $('maker').classList.remove('hidden'); $('m-title').textContent = p ? 'Edit "' + p.name + '"' : 'Make a button panel';
+  $('m-name').value = p ? p.name : ''; $('m-id').value = p ? p.id : ''; $('m-id').disabled = !!p;
+  $('m-process').value = p ? p.process : ''; $('m-cols').value = p ? p.panel.columns : 6;
+  $('m-buttons').querySelectorAll('tr:not(:first-child)').forEach(tr => tr.remove());
+  ((p && p.panel.buttons) || [{}]).forEach(buttonRow);
+  $('m-msg').textContent = ''; $('maker').dataset.base = p ? JSON.stringify(p) : '';
+  $('maker').scrollIntoView();
+}
+$('m-name').oninput = () => { if (!$('m-id').disabled) $('m-id').value = $('m-name').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); };
+$('m-add').onclick = () => buttonRow();
+$('m-cancel').onclick = () => $('maker').classList.add('hidden');
+$('m-save').onclick = () => {
+  const base = $('maker').dataset.base ? JSON.parse($('maker').dataset.base) : {};
+  const g = { format: 1, id: $('m-id').value.trim(), name: $('m-name').value.trim(), version: base.version || '1.0', author: base.author || '',
+    description: base.description || '', process: $('m-process').value.trim(), auto_open: base.auto_open !== false,
+    panel: { type: 'buttons', columns: Number($('m-cols').value) || 6,
+      buttons: [...$('m-buttons').querySelectorAll('tr:not(:first-child)')].map(tr => ({ label: tr.querySelector('.l').value.trim(),
+        keys: tr.querySelector('.k').value.trim(), icon: tr.querySelector('.i').value.trim(), group: tr.querySelector('.g').value.trim(),
+        color: tr.querySelector('.c').value, ms: Number(tr.querySelector('.m').value) || 100 })).filter(b => b.label || b.keys) } };
+  send('pack_save', g);
+};
+$('b-zip').onclick = () => send('pack_pick', 'zip');
+$('b-folder').onclick = () => send('pack_pick', 'folder');
+$('b-new').onclick = () => editPack(null);
+$('folder').textContent = 'Packs are kept in ~/.local/share/edge-board/games/ (one folder per game).';
+send('pack_list');
+</script>
+</body>
+</html>

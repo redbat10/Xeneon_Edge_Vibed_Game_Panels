@@ -1,0 +1,19 @@
+#!/usr/bin/python3
+"""edge-pointer-home: bring the mouse pointer back to the middle of your main screen. Part of Edge Board (Unlicense).
+Bound to Ctrl+Alt+E by the installer (same shortcut as the Windows Edge Discord Dock).
+'Main screen' = the primary monitor, or the biggest one that isn't the 2560x720 Edge."""
+import gi
+
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk  # noqa: E402
+
+disp = Gdk.Display.get_default()
+mons = [disp.get_monitor(i) for i in range(disp.get_n_monitors())]
+main = disp.get_primary_monitor()
+if main is None or (main.get_geometry().width, main.get_geometry().height) == (2560, 720):
+    others = [m for m in mons if (m.get_geometry().width, m.get_geometry().height) != (2560, 720)] or mons
+    main = max(others, key=lambda m: m.get_geometry().width * m.get_geometry().height)
+g = main.get_geometry()
+pointer = disp.get_default_seat().get_pointer()
+pointer.warp(Gdk.Screen.get_default(), g.x + g.width // 2, g.y + g.height // 2)
+disp.flush()

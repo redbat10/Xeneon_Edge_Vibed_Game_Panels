@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# edge-discord-dock: move the real Discord window onto a third of the XENEON EDGE and back. Part of Edge Board (Unlicense).
+#
+#   edge-discord-dock toggle | on | off | status
+#   Also hides Discord's member list while docked (edge-discord-members; switch "discord_hide_members")
+#   EDGE_DOCK_THIRD=left|middle|right (default: config "discord_third", else right)
+#
+# Remembers where Discord was and puts it back on "off". Nothing runs in the background.
+# Note: on Cinnamon/Muffin `wmctrl -lG` reports doubled x/y, so positions are read with xwininfo instead.
+set -euo pipefail
+export DISPLAY="${DISPLAY:-:0}"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/edge-board/config.json"
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/edge-board"
+STATE="$STATE_DIR/discord-dock.state"
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+mkdir -p "$STATE_DIR"
+
+conf() {
+  [ -f "$CONF" ] && /usr/bin/python3 -c "import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print(v if v not in (None,'','auto') else sys.argv[3])" "$CONF" "$1" "$2" 2>/dev/null || echo "$2"
+}
+THIRD="${EDGE_DOCK_THIRD:-$(conf discord_third right)}"
+OUTPUT="${EDGE_OUTPUT:-$(conf output auto)}"
+
+edge_geom() {  # prints W H X Y of the Edge screen
+  local line
+  if [ "$OUTPUT" = auto ]; then
+    line=$(xrandr --query | awk '/ connected/ && /2560x720\+/ {print; exit}')
+  else
+    line=$(xrandr --query | awk -v o="$OUTPUT" '$1==o && / connected/ {print; exit}')
+  fi
+  echo "$line" | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1 | tr 'x+' '  '
+}
+
+discord_win() {  # newest normal Discord window id
+  wmctrl -lx | awk 'tolower($3) ~ /discord/ {print $1}' | tail -1
+}
+
+dock_on() {
+  local win; win=$(discord_win)
+  [ -n "$win" ] || { echo "Discord isn't open"; exit 1; }
+  read -r EW EH EX EY < <(edge_geom)
+  [ -n "${EW:-}" ] || { echo "Edge screen not found"; exit 1; }
+  local w=$((EW / 3)) x
+  case "$THIRD" in left) x=$EX ;; middle) x=$((EX + w)) ;; *) x=$((EX + EW - w)) ;; esac
+  if [ ! -f "$STATE" ]; then  # remember the undocked spot (true position via xwininfo)
+    local info; info=$(xwininfo -id "$win")
+    local ox oy ow oh
+    ox=$(echo "$info" | awk '/Absolute upper-left X/ {print $4}'); oy=$(echo "$info" | awk '/Absolute upper-left Y/ {print $4}')
+    ow=$(echo "$info" | awk '/Width:/ {print $2}'); oh=$(echo "$info" | awk '/Height:/ {print $2}')
+    local maxed=0; xprop -id "$win" _NET_WM_STATE | grep -q MAXIMIZED && maxed=1
+    echo "$win $ox $oy $ow $oh $maxed" > "$STATE"
+  fi
+  # Discord draws its own frame with an invisible shadow border (_GTK_FRAME_EXTENTS = left, right, top, bottom).
+  # Grow the window by that border so the VISIBLE part fills the slot exactly.
+  local fl=0 fr=0 ft=0 fb=0
+  read -r fl fr ft fb < <(xprop -id "$win" _GTK_FRAME_EXTENTS 2>/dev/null | grep -oE '[0-9]+, [0-9]+, [0-9]+, [0-9]+' | tr -d ',') || true
+  fl=${fl:-0}; fr=${fr:-0}; ft=${ft:-0}; fb=${fb:-0}
+  wmctrl -i -r "$win" -b remove,maximized_vert,maximized_horz
+  wmctrl -i -r "$win" -e "0,$((x - fl)),$((EY - ft)),$((w + fl + fr)),$((EH + ft + fb))"
+  wmctrl -i -r "$win" -b add,above
+  echo "Discord docked on the $THIRD third of the Edge"
+  if [ "$(conf discord_hide_members True)" != False ]; then
+    sleep 0.8                                   # let Discord redraw at its new size first
+    "$HERE/edge-discord-members" hide || true
+  fi
+}
+
+dock_off() {
+  [ -f "$STATE" ] || { echo "Discord isn't docked"; return 0; }
+  read -r win ox oy ow oh maxed < "$STATE"
+  if wmctrl -l | awk '{print $1}' | grep -qi "^$win$"; then
+    wmctrl -i -r "$win" -b remove,above
+    wmctrl -i -r "$win" -e "0,$ox,$oy,$ow,$oh"
+    [ "$maxed" = 1 ] && wmctrl -i -r "$win" -b add,maximized_vert,maximized_horz
+  fi
+  rm -f "$STATE"
+  echo "Discord back where it was"
+  sleep 0.5
+  "$HERE/edge-discord-members" show || true     # only acts if it was Edge Board that hid the list
+}
+
+case "${1:-toggle}" in
+  on) dock_on ;;
+  off) dock_off ;;
+  toggle) if [ -f "$STATE" ]; then dock_off; else dock_on; fi ;;
+  status) [ -f "$STATE" ] && echo docked || echo undocked ;;
+  *) sed -n '2,8p' "$0"; exit 1 ;;
+esac

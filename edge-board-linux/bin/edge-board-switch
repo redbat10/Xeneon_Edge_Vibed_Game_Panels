@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# edge-board-switch: one switch for all of Edge Board. Part of Edge Board (Unlicense).
+#   edge-board-switch off     stop the board, undo touch mapping, don't start at login
+#   edge-board-switch on      turn it all back on (and start it now)
+#   edge-board-switch status
+set -euo pipefail
+export DISPLAY="${DISPLAY:-:0}"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/edge-board"
+AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+mkdir -p "$CACHE"
+
+set_autostart() {  # set_autostart true|false
+  for f in "$AUTO/edge-board.desktop" "$AUTO/edge-board-touch.desktop"; do
+    [ -f "$f" ] || continue
+    if grep -q '^X-GNOME-Autostart-enabled=' "$f"; then
+      sed -i "s/^X-GNOME-Autostart-enabled=.*/X-GNOME-Autostart-enabled=$1/" "$f"
+    else
+      echo "X-GNOME-Autostart-enabled=$1" >> "$f"
+    fi
+  done
+}
+
+stop_board() {
+  local pid
+  pid=$(cat "$CACHE/board.pid" 2>/dev/null || true)
+  if [ -n "$pid" ] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q edge_board; then kill "$pid"; fi
+  rm -f "$CACHE/board.pid"
+}
+
+case "${1:-status}" in
+  off)
+    touch "$CACHE/OFF"
+    stop_board
+    "$HERE/edge-discord-dock" off >/dev/null 2>&1 || true
+    "$HERE/edge-touch" mpx-off >/dev/null 2>&1 || true
+    "$HERE/edge-touch" off >/dev/null 2>&1 || true
+    set_autostart false
+    echo "Edge Board is OFF (board stopped, touch back to normal, nothing starts at login)" ;;
+  on)
+    rm -f "$CACHE/OFF"
+    set_autostart true
+    "$HERE/edge-touch" on || true
+    # own systemd scope when available, so the board survives whatever started this command being restarted
+    if command -v systemd-run >/dev/null; then
+      (setsid systemd-run --user --scope --quiet --collect --unit="edge-board-$$" "$HERE/../edge_board.py" >/dev/null 2>&1 &)
+    else
+      (setsid "$HERE/../edge_board.py" >/dev/null 2>&1 &)
+    fi
+    echo "Edge Board is ON" ;;
+  status)
+    [ -f "$CACHE/OFF" ] && echo "Switch: OFF" || echo "Switch: ON"
+    pid=$(cat "$CACHE/board.pid" 2>/dev/null || true)
+    if [ -n "$pid" ] && [ -d "/proc/$pid" ]; then echo "Board: running (pid $pid)"; else echo "Board: not running"; fi
+    "$HERE/edge-touch" status 2>/dev/null || true
+    "$HERE/edge-discord-dock" status 2>/dev/null | sed 's/^/Discord: /' || true ;;
+  *) sed -n '2,6p' "$0"; exit 1 ;;
+esac

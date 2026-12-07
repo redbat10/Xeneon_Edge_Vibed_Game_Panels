@@ -2,6 +2,7 @@
 
 Touch-screen game panels, PC stats and a Discord dock for the **Corsair XENEON EDGE** (2560 × 720 touchscreen),
 and any other small touchscreen. Use it **instead of iCUE**, or **inside iCUE** as widgets.
+**Windows** and **[Linux](#linux)** (the Linux board has its own section below).
 
 ![The Edge Board on a XENEON EDGE](docs/images/board.png)
 
@@ -23,6 +24,7 @@ Cloud Imperium Games.
 - [Screenshots](#screenshots)
 - [Download and install](#download-and-install)
 - [Game panels: make your own (or have an AI do it)](#game-panels-make-your-own-or-have-an-ai-do-it)
+- [Linux](#linux)
 - [Things you might worry about](#things-you-might-worry-about)
 - [Read the code yourself](#read-the-code-yourself)
 - [Uninstall](#uninstall)
@@ -30,11 +32,15 @@ Cloud Imperium Games.
 
 ## What's in here
 
+**Windows:**
+
 | Folder | What it is | Read me |
 |---|---|---|
 | [`edge-board/`](edge-board) | **Edge Board**: replaces iCUE's Edge screen. Clock, weather, CPU/GPU/RAM/SSD stats, FPS, volume/mic/media buttons, app buttons, a Discord dock that makes room, screen brightness, and a **Games menu** with installable game panels. Also works inside iCUE as widgets. | [edge-board/README.md](edge-board/README.md) |
 | [`sc-edge-mfd/`](sc-edge-mfd) | **SC Edge MFD**: a Star Citizen touch "MFD". Pages for on foot, flight, combat, mining, salvage and your ship, buttons that light up with the game's real state, and a customizer. Shows up as the Star Citizen panel in the Edge Board's Games menu, or runs on its own. | [sc-edge-mfd/README.md](sc-edge-mfd/README.md) |
 | [`edge-discord-dock/`](edge-discord-dock) | **Edge Discord Dock**: just the Discord button, for people who keep iCUE and want nothing else. iCUE widgets plus a small helper that moves Discord onto the Edge and back. | [edge-discord-dock/README.md](edge-discord-dock/README.md) |
+
+**Linux:** [`edge-board-linux/`](edge-board-linux), see [Linux](#linux) below.
 
 ## Pick how you want to use it
 
@@ -126,9 +132,37 @@ want. Each game is a **pack**, a folder with a `game.json`, shared as a `.zip`.
 - Panels can't press the Windows key and can't launch programs.
 - Panels run on their own local port (29452), separate from the board's controls, and can't change settings.
 
+## Linux
+
+**Edge Board for Linux** ([`edge-board-linux/`](edge-board-linux)) is a separate board for Linux, without iCUE:
+clock, weather, PC stats, volume/mic/media and app buttons, a Discord dock that makes room, Ctrl+Alt+E to switch the
+mouse to the Edge, and a **Games menu**. It comes with **no games**: you add your own game panels, and they use the
+**same pack format as the Windows Edge Board**, so one panel works on both systems (Steam Proton games included).
+
+![Edge Board for Linux](edge-board-linux/docs/board.png)
+
+| Games menu | A button game panel |
+|---|---|
+| ![Linux Games menu](edge-board-linux/docs/games-menu.png) | ![Linux button panel](edge-board-linux/docs/buttons-panel.png) |
+
+![Linux board with Discord docked](edge-board-linux/docs/board-discord.png)
+<sub>The Discord part is a mock-up with made-up names. On your PC it's your own Discord window.</sub>
+
+- **Needs:** an **X11** session (Wayland is not supported), Python 3 with GTK 3 and WebKit2GTK 4.1, and a few
+  standard X tools. All come with Linux Mint 22; on other distributions the installer tells you what's missing and
+  never installs anything itself.
+- **Install:** from [**Releases**](../../releases) download `Edge-Board-Linux.zip`, unzip it, open a terminal in the
+  folder and run `bash install.sh`. Everything goes in your home folder: no `sudo`, nothing system-wide.
+- **Game panels:** same rules as on Windows. Keys go only to that game, only while its window is in front; panels
+  can't reach the board's controls, can't start programs and can't use the internet. Make one with the built-in
+  maker, or give an AI [`edge-board-linux/GAME-PANELS.md`](edge-board-linux/GAME-PANELS.md).
+- **Uninstall:** `bash uninstall.sh` (keeps your game panels; `--purge` removes everything).
+
+Full details: [edge-board-linux/README.md](edge-board-linux/README.md).
+
 ## Optional: Elguapoes Warchest on the Edge
 
-The Edge Board can show **Elguapoes Warchest** (a separate Star Citizen mining tool) on the Edge next to the Star Citizen
+Windows only. The Edge Board can show **Elguapoes Warchest** (a separate Star Citizen mining tool) on the Edge next to the Star Citizen
 panel. It's off by default; see the Edge Board README's "Companion apps" section to switch it on.
 
 > **Not affiliated.** This project is **not affiliated with, endorsed by or connected to Elguapoes Warchest or its author in any way whatsoever.**

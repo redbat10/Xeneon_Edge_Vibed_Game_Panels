@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edge Board</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <main id="grid">
+    <section class="tile" id="t-cpu">
+      <h2><span class="ico" data-ico="cpu"></span>CPU</h2>
+      <div class="big"><span id="cpu-temp">--</span><small>°C</small></div>
+      <div class="bar"><i id="cpu-bar"></i></div>
+      <div class="row"><span>Load</span><b id="cpu-load">--%</b></div>
+      <div class="row dim"><span>CCD1 / CCD2</span><b id="cpu-ccd">-- / --</b></div>
+    </section>
+
+    <section class="tile center" id="t-clock">
+      <div class="clockwrap">
+        <div id="clock">--:--<span id="secs">:--</span></div>
+        <div id="ampm"></div>
+      </div>
+      <div id="date"><span id="dow">--</span><span id="day">--</span><span id="mon">--</span></div>
+      <div id="weather" class="weather">
+        <span class="ico big-ico" id="wx-ico"></span>
+        <div><div id="wx-temp">--°</div><div id="wx-desc" class="dim">Weather</div></div>
+        <div class="wx-days" id="wx-days"></div>
+      </div>
+    </section>
+
+    <section class="tile" id="t-gpu">
+      <h2><span class="ico" data-ico="gpu"></span>GPU</h2>
+      <div class="big"><span id="gpu-temp">--</span><small>°C</small></div>
+      <div class="bar"><i id="gpu-bar"></i></div>
+      <div class="row"><span>Load</span><b id="gpu-load">--%</b></div>
+      <div class="row dim"><span>VRAM</span><b id="gpu-vram">--</b></div>
+      <div class="row dim"><span>Power / Fan</span><b id="gpu-pwr">--</b></div>
+    </section>
+
+    <section class="tile" id="t-memory">
+      <h2><span class="ico" data-ico="ram"></span>System</h2>
+      <div class="row"><span>RAM</span><b id="ram-used">--</b></div>
+      <div class="bar"><i id="ram-bar"></i></div>
+      <div class="row dim"><span>RAM temp</span><b id="ram-temp">--</b></div>
+      <div class="row dim"><span>SSD temp</span><b id="nvme-temp">--</b></div>
+    </section>
+  </main>
+
+  <nav id="buttons">
+    <div class="group" id="b-volume">
+      <button data-act="volume" data-arg="down"><span class="ico" data-ico="voldown"></span></button>
+      <button data-act="volume" data-arg="mute" id="btn-mute"><span class="ico" data-ico="vol"></span><em id="vol-pct">--</em></button>
+      <button data-act="volume" data-arg="up"><span class="ico" data-ico="volup"></span></button>
+    </div>
+    <div class="group" id="b-mic">
+      <button data-act="mic" id="btn-mic"><span class="ico" data-ico="mic"></span><em id="mic-lbl">Mic</em></button>
+    </div>
+    <div class="group" id="b-media">
+      <button data-act="media" data-arg="Previous"><span class="ico" data-ico="prev"></span></button>
+      <button data-act="media" data-arg="PlayPause"><span class="ico" data-ico="play"></span></button>
+      <button data-act="media" data-arg="Next"><span class="ico" data-ico="next"></span></button>
+    </div>
+    <div class="group" id="b-discord_dock">
+      <button data-act="discord" id="btn-dock"><span class="ico" data-ico="discord"></span><em id="dock-lbl">Dock</em></button>
+    </div>
+    <div class="group" id="b-games"><button data-act="page" data-arg="games" id="btn-games"><span class="ico" data-ico="gamepad"></span><em>Games</em></button></div>
+    <div class="group" id="b-launchers"></div>
+  </nav>
+  <!-- Games menu: the normal board, installed game panels (packs) and "+ Install games". Panels have a Leave button. -->
+  <section id="page-games" class="hidden">
+    <div id="games-head"><h1>GAME PANELS</h1>
+      <button data-act="page" data-arg="board" class="leave"><span class="ico" data-ico="leave"></span><em>Leave</em></button></div>
+    <div id="games-list"></div>
+  </section>
+  <!-- A game panel pack is shown here by a separate panel view (it can't reach the board's own controls). -->
+  <section id="page-pack" class="hidden"></section>
+  <div id="toast" class="hidden"></div>
+<script src="icons.js"></script>
+<script src="board.js"></script>
+</body>
+</html>

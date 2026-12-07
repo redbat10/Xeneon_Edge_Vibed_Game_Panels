@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# edge-touch: keep XENEON EDGE touches on the Edge (X11). Part of Edge Board (Unlicense).
+#
+#   edge-touch on        map the touchscreen to the Edge only; with "touch_own_pointer" (default on) touch also
+#                        gets its own pointer, so games that hold the mouse (for example in combat) can't swallow taps
+#   edge-touch off       undo: touch spans the whole desktop again (Linux default)
+#   edge-touch mpx-on    give touch its OWN pointer, so touching the Edge never moves your mouse
+#   edge-touch mpx-off   back to one shared pointer
+#   edge-touch status    show what's set
+#
+# Settings (env or ~/.config/edge-board/config.json): EDGE_OUTPUT (e.g. DP-5; auto = the 2560x720 screen),
+# EDGE_TOUCH_NAME (default "wch.cn TouchScreen", the Edge's touch controller, USB 27c0:0859).
+set -euo pipefail
+export DISPLAY="${DISPLAY:-:0}"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/edge-board/config.json"
+
+conf() {  # conf <key> <default>
+  if [ -f "$CONF" ]; then
+    /usr/bin/python3 -c "import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print(v if v not in (None,'','auto') else sys.argv[3])" "$CONF" "$1" "$2" 2>/dev/null || echo "$2"
+  else
+    echo "$2"
+  fi
+}
+
+TOUCH_NAME="${EDGE_TOUCH_NAME:-$(conf touch_name "wch.cn TouchScreen")}"
+OUTPUT="${EDGE_OUTPUT:-$(conf output auto)}"
+if [ "$OUTPUT" = auto ]; then
+  OUTPUT=$(xrandr --query | awk '/ connected/ && /2560x720\+/ {print $1; exit}')
+fi
+
+touch_ids() {
+  for id in $(xinput list --id-only 2>/dev/null); do
+    [ "$(xinput list --name-only "$id" 2>/dev/null)" = "$TOUCH_NAME" ] && echo "$id"
+  done
+  return 0
+}
+
+need_ids() {
+  IDS=$(touch_ids)
+  [ -n "$IDS" ] || { echo "edge-touch: no touch device named \"$TOUCH_NAME\" (is the Edge plugged in?)"; exit 1; }
+}
+
+case "${1:-status}" in
+  on)
+    need_ids
+    for id in $IDS; do   # left detached by battle touch (e.g. after a crash)? put it back on the mouse
+      xinput list --short "$id" | grep -q "floating slave" && xinput reattach "$id" "Virtual core pointer"
+    done
+    [ -n "$OUTPUT" ] || { echo "edge-touch: couldn't find the Edge screen (2560x720). Set EDGE_OUTPUT."; exit 1; }
+    if [ "$(conf touch_own_pointer True)" != False ]; then
+      xinput list --name-only | grep -qx "Edge pointer" || xinput create-master Edge
+      for id in $IDS; do xinput reattach "$id" "Edge pointer"; done
+    fi
+    for id in $IDS; do xinput map-to-output "$id" "$OUTPUT"; done
+    echo "Touch mapped to $OUTPUT (devices: $(echo $IDS))$(xinput list --name-only | grep -qx 'Edge pointer' && echo ', own pointer')" ;;
+  off)
+    need_ids
+    for id in $IDS; do xinput set-prop "$id" "Coordinate Transformation Matrix" 1 0 0 0 1 0 0 0 1; done
+    if xinput list --name-only | grep -qx "Edge pointer"; then
+      xinput remove-master "Edge pointer" AttachToMaster "Virtual core pointer" "Virtual core keyboard"
+    fi
+    echo "Touch spans the whole desktop again" ;;
+  mpx-on)
+    need_ids
+    xinput list --name-only | grep -qx "Edge pointer" || xinput create-master Edge
+    for id in $IDS; do xinput reattach "$id" "Edge pointer"; done
+    [ -n "$OUTPUT" ] && for id in $IDS; do xinput map-to-output "$id" "$OUTPUT"; done
+    echo "Touch now has its own pointer (\"Edge pointer\") on $OUTPUT; your mouse stays put" ;;
+  mpx-off)
+    if xinput list --name-only | grep -qx "Edge pointer"; then
+      xinput remove-master "Edge pointer" AttachToMaster "Virtual core pointer" "Virtual core keyboard"
+    fi
+    echo "Back to one shared pointer" ;;
+  status)
+    echo "Edge screen: ${OUTPUT:-not found}"
+    for id in $(touch_ids); do
+      m=$(xinput list-props "$id" | awk -F':\t' '/Coordinate Transformation Matrix/ {print $2}')
+      master=$(xinput list --short "$id" | grep -o '\[slave *pointer *([0-9]*)\]')
+      echo "touch id $id  matrix: $m  $master"
+    done
+    xinput list --name-only | grep -qx "Edge pointer" && echo "MPX: on (separate Edge pointer)" || echo "MPX: off" ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
+esac

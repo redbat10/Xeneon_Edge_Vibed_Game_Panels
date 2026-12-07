@@ -1,0 +1,61 @@
+{
+  "output": "auto",
+  "touch_name": "wch.cn TouchScreen",
+  "pointer_return": true,
+  "mouse_wall": true,
+  "cursor_unhide": true,
+  "discord_third": "right",
+  "volume_step": 5,
+  "clock_24h": false,
+  "accent": "#ff8a1f",
+  "widgets": {
+    "cpu": true,
+    "clock": true,
+    "date": true,
+    "weather": true,
+    "gpu": true,
+    "memory": true,
+    "buttons": true
+  },
+  "buttons": {
+    "volume": true,
+    "mic": true,
+    "media": true,
+    "discord_dock": true,
+    "games": true,
+    "launchers": true
+  },
+  "weather": {
+    "name": "",
+    "lat": null,
+    "lon": null,
+    "units": "F"
+  },
+  "launchers": [
+    {
+      "name": "Discord",
+      "icon": "discord",
+      "command": "flatpak run com.discordapp.Discord"
+    },
+    {
+      "name": "Files",
+      "icon": "folder",
+      "command": "nemo"
+    },
+    {
+      "name": "Terminal",
+      "icon": "terminal",
+      "command": "gnome-terminal"
+    },
+    {
+      "name": "Steam",
+      "icon": "steam",
+      "command": "steam"
+    }
+  ],
+  "discord_hide_members": true,
+  "touch_own_pointer": false,
+  "game_keys": true,
+  "wake_game": true,
+  "packs": {}
+}
