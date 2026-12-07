@@ -28,7 +28,7 @@ function build(resources, locations, version) {
       const tier = TIERS.find(t => new RegExp(t, 'i').test(r.Key || '')) || '';
       const main = oreName(parts[0] && parts[0].Name);
       const sec = [...new Set(parts.map(p => oreName(p.Name)).filter(n => n && n !== main))];
-      ores.set(key, { name, kind, sig: r.Signature || null, tier, with: sec });
+      ores.set(key, { name: String(name), kind, sig: Number(r.Signature) || null, tier, with: sec.map(String) });
     }
     return ores.get(key);
   };
@@ -47,10 +47,10 @@ function build(resources, locations, version) {
     }
     for (const k in groups) { if (!groups[k].length) { delete groups[k]; continue; } groups[k].forEach(x => x.pct = Math.round(x.pct * 10) / 10); groups[k].sort((a, b) => b.pct - a.pct); }
     if (!Object.keys(groups).length) continue;
-    const names = [...new Set((prov.Locations || []).map(l => l.Name).filter(Boolean))];
+    const names = [...new Set((prov.Locations || []).map(l => l.Name).filter(Boolean).map(String))];
     if (!names.length) continue;
-    const sys = (prov.Locations[0] || {}).System || '', type = (prov.Locations[0] || {}).Type || '';
-    out.push({ id: prov.Provider && prov.Provider.Name || names[0], system: sys, type, label: label(names, type), names, ...groups });
+    const sys = String((prov.Locations[0] || {}).System || ''), type = String((prov.Locations[0] || {}).Type || '');
+    out.push({ id: String(prov.Provider && prov.Provider.Name || names[0]), system: sys, type, label: label(names, type), names, ...groups });
   }
   out.sort((a, b) => a.system.localeCompare(b.system) || a.label.localeCompare(b.label));
   const list = [...ores.values()].filter(o => o.sig);

@@ -204,19 +204,22 @@ function showApps(apps) {
     r.querySelector('.nm').textContent = a.name; r.querySelector('.pn').textContent = a.panel ? '(' + a.panel + ')' : '';
     r.querySelector('.en').checked = a.enabled !== false; r.querySelector('.sz').value = a.size || 'most'; r.querySelector('.bk').value = a.back || 'behind';
     const ex = r.querySelector('.exe'); ex.dataset.path = a.exe || '';
-    if (a.home) { const l = document.createElement('a'); l.href = a.home; l.target = '_blank'; l.style.color = 'var(--accent)'; l.textContent = a.home;
+    if (/^https:\/\//.test(a.home || '')) { const l = document.createElement('a'); l.href = a.home; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.style.color = 'var(--accent)'; l.textContent = a.home;
       const hm = r.querySelector('.hm'); hm.append('Optional. A separate program by another author: the Edge Board is not affiliated with it in any way, and does not modify or change it. ' +
         'It only starts it and moves its window onto the Edge, as an easy way to view it. Download it yourself from '); hm.append(l); }
     const showExe = async () => { if (ex.dataset.path) { ex.textContent = ex.dataset.path + ' (picked)'; return; }
-      const f = await post('/api/app-exe', { id }).catch(() => null); ex.textContent = f && f.path ? f.path + ' (found)' : 'not found on this PC: install it, or pick its .exe'; };
-    r.querySelector('.pk').onclick = async () => { const f = await post('/api/app-exe', { id, pick: true }); if (f && f.ok) { ex.dataset.path = f.path; showExe(); $('saved').textContent = 'Not saved yet'; } };
+      const f = exeFound[id] || (exeFound[id] = await post('/api/app-exe', { id }).catch(() => null)); ex.textContent = f && f.path ? f.path + ' (found)' : 'not found on this PC: install it, or pick its .exe'; };
+    r.querySelector('.pk').onclick = async () => { const f = await post('/api/app-exe', { id, pick: true }); if (f && f.ok) { delete exeFound[id]; ex.dataset.path = f.path; showExe(); $('saved').textContent = 'Not saved yet'; } };
     r.querySelector('.au').onclick = () => { ex.dataset.path = ''; showExe(); $('saved').textContent = 'Not saved yet'; };
     list.appendChild(r); showExe();
   }
 }
 $('reset').onclick = async () => { if (confirm('Put every setting back to the defaults?')) { const r = await post('/api/config/reset'); show(r.conf); saved(); } };
 function saved() { $('saved').textContent = 'Saved ✓'; setTimeout(() => $('saved').textContent = '', 2500); }
+const exeFound = {};   // "where is the app's exe" asked once per page open, not after every Save
 $('save').onclick = async () => {
+  // start from the settings as they are NOW (the Game panels page may have changed some since this page opened)
+  try { const cur = await (await fetch('/api/state', { cache: 'no-store' })).json(); if (cur && cur.conf) conf = cur.conf; } catch { }
   conf.enabled = $('enabled').checked; conf.mode = $('mode').value;
   document.querySelectorAll('#wbox input').forEach(i => conf.widgets[i.dataset.key] = i.checked);
   document.querySelectorAll('#bbox input').forEach(i => conf.buttons[i.dataset.key] = i.checked);

@@ -134,12 +134,15 @@ public class Dock : Form {
     slot = where;
     var e = EdgeBounds(); if (e.IsEmpty) return "no-edge";
     IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return "no-discord";
+    IntPtr fg = GetForegroundWindow();   // restoring a window activates it: hand the keyboard back afterwards
     if (!OnEdge(d)) {   // remember where Discord lives on the main screen (and if it was maximized)
       bool max = IsZoomed(d); if (max) { ShowWindow(d, 9); Thread.Sleep(150); }
       RECT r; GetWindowRect(d, out r);
-      try { File.WriteAllText(HomeFile, r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
+      // minimized it sits at -32000 in a tiny box: that is not a home (keep the old one)
+      if (!IsIconic(d) && r.R - r.L >= 400 && r.B - r.T >= 300) try { File.WriteAllText(HomeFile, r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
     }
-    if (IsIconic(d)) ShowWindow(d, 4); else if (IsZoomed(d)) ShowWindow(d, 9);   // un-minimize / un-maximize without focusing
+    if (IsIconic(d)) ShowWindow(d, 4); else if (IsZoomed(d)) ShowWindow(d, 9);   // un-minimize / un-maximize
+    if (fg != IntPtr.Zero && fg != d && GetForegroundWindow() == d) GiveBack(fg, d);   // ...without keeping the keyboard
     Place(d, SlotRect(e, slot), TOPMOST);   // "always on top" so it sits above iCUE's widget screen
     if (hideMembers) Members(d, true);
     StartDockedFeatures();
@@ -154,7 +157,7 @@ public class Dock : Form {
     try {
       var p = File.ReadAllText(HomeFile).Split(',');
       SetWindowPos(d, NOT_TOPMOST, int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), NOACTIVATE);
-      if (p.Length > 4 && p[4] == "1") ShowWindow(d, 3);           // it was maximized
+      if (p.Length > 4 && p[4] == "1") { IntPtr fg = GetForegroundWindow(); ShowWindow(d, 3); if (fg != IntPtr.Zero && fg != d && GetForegroundWindow() == d) GiveBack(fg, d); }   // it was maximized (without taking the keyboard)
     } catch {   // no saved spot yet: centre it on the biggest other screen
       var w = BiggestOtherScreen(); SetWindowPos(d, NOT_TOPMOST, w.X + w.Width / 6, w.Y + w.Height / 8, w.Width * 2 / 3, w.Height * 3 / 4, NOACTIVATE);
     }
@@ -274,16 +277,17 @@ public class Dock : Form {
 
       // Safety: websites open in your browser could also try to call 127.0.0.1. They always send an
       // http(s) Origin; iCUE widgets don't. Refuse web origins, and refuse odd Host names (DNS rebinding).
-      bool webOrigin = (origin.StartsWith("http://") || origin.StartsWith("https://")) && !origin.StartsWith("http://127.0.0.1") && !origin.StartsWith("http://localhost");
+      bool webOrigin = (origin.StartsWith("http://") || origin.StartsWith("https://")) && !System.Text.RegularExpressions.Regex.IsMatch(origin, @"^http://(127\.0\.0\.1|localhost)(:\d+)?$");   // exact: not http://127.0.0.1.evil.com
       bool hostOk = host.StartsWith("127.0.0.1:") || host.StartsWith("localhost:");
       string body; int code = 200;
       if (!hostOk || webOrigin) { code = 403; body = "{\"ok\":false}"; }
       else {
         string sl = Q(query, "slot") ?? slot; if (Array.IndexOf(new[] { "left", "middle", "right", "left2", "right2", "full" }, sl) < 0) sl = "right";
         string v;
-        if ((v = Q(query, "members")) != null) hideMembers = v != "0";
-        if ((v = Q(query, "mouseback")) != null) mouseBack = v != "0";
-        if ((v = Q(query, "hotkey")) != null) hotkeyWanted = v != "0";
+        if (method == "POST") {   // settings only with a tap (POST): a plain GET, which any web page can make, only reads
+          if ((v = Q(query, "members")) != null) hideMembers = v != "0";
+          if ((v = Q(query, "mouseback")) != null) mouseBack = v != "0";
+          if ((v = Q(query, "hotkey")) != null) hotkeyWanted = v != "0"; }
         string r = "ok";   // window and hotkey work happens on the UI thread
         if (method == "POST" && path == "/down") r = RunOnUi(() => Down(sl));
         else if (method == "POST" && path == "/up") r = RunOnUi(() => Up());

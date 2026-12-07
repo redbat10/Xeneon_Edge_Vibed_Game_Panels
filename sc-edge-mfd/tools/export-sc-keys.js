@@ -3,7 +3,11 @@
 // Usage: node tools/export-sc-keys.js [LIVE|PTU] [outFile]
 'use strict';
 const fs = require('fs'), path = require('path');
-function exportKeys(SC, ch, out) {
+// only the panel's own actions (those on your layout), never the rest of your keyboard binds:
+// importing this must not replace a friend's own controls
+function exportKeys(SC, ch, out, only) {
+if (!only) { try { const custom = require('../custom'), layout = require('../layout'); only = custom.actionsUsed(custom.load(path.join(__dirname, '..'), layout.PAGES || layout)); } catch { only = null; } }
+const keep = only ? new Set(only) : null;
 out = out || path.join(__dirname, '..', 'share-keys', 'layout_SC_Edge_MFD_exported.xml');
 const src = path.join(SC, ch, 'user', 'client', '0', 'Profiles', 'default', 'actionmaps.xml');
 const x = fs.readFileSync(src, 'utf8');
@@ -11,6 +15,7 @@ const maps = [];
 for (const m of x.matchAll(/<actionmap name="([^"]+)">([\s\S]*?)<\/actionmap>/g)) {
   const acts = [];
   for (const a of m[2].matchAll(/<action name="([^"]+)">([\s\S]*?)<\/action>/g)) {
+    if (keep && !keep.has(a[1])) continue;
     const kb = [...a[2].matchAll(/<rebind input="((?:kb|mo)1_[^"]+)"[^>]*\/>/g)].map(r => r[1]).filter(i => !/_ $/.test(i));
     if (kb.length) acts.push(`  <action name="${a[1]}">\n${kb.map(i => `   <rebind input="${i}"/>`).join('\n')}\n  </action>`);
   }

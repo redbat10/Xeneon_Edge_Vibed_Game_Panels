@@ -131,7 +131,7 @@ for (const w of Object.values(WIDGETS)) {
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
     author: 'Edge Discord Dock (fan project)', id: 'com.edgediscorddock.' + w.id, name: 'Edge Discord - ' + w.name,
     description: w.name + '. Tap the Discord button to move your Discord window onto the Edge and back. Needs the Edge Discord Dock helper running on this PC. Not affiliated with Discord or Corsair.',
-    version: '1.0.' + Math.floor(Date.now() / 60000) % 100000, preview_icon: 'resources/icon.svg', min_framework_version: '1.0.0', min_app_version: '5.47',
+    version: (() => { const m = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000); return '1.' + Math.floor(m / 1440) + '.' + (m % 1440); })(),   // always rising preview_icon: 'resources/icon.svg', min_framework_version: '1.0.0', min_app_version: '5.47',
     os: [{ platform: 'windows' }], supported_devices: [{ type: 'dashboard_lcd' }], interactive: true,
     permissions: [{ type: 'url', domain: '127.0.0.1', port: PORT }],
   }, null, 2));

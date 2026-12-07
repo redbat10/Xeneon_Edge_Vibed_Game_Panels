@@ -25,6 +25,10 @@ fs.mkdirSync(CACHE, { recursive: true });
 const LOG = path.join(CACHE, 'server.log');
 function log(...a) { try { fs.appendFileSync(LOG, new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch { } }
 
+// last line of defence for an 8-hour session: log anything unexpected and keep running
+process.on('uncaughtException', e => { try { log('unexpected error (kept running):', e && e.stack || e); } catch { } });
+process.on('unhandledRejection', e => { try { log('unexpected error (kept running):', e && e.stack || e); } catch { } });
+
 // ---------- settings (config.json = your changes on top of config.default.json)
 const DEFAULTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.default.json'), 'utf8'));
 // apps.local.json (optional, your own, never shared): companion apps a game panel may dock, e.g. a tool you use next to a game
@@ -34,8 +38,13 @@ function merge(d, u) {
   if (d && typeof d === 'object') { const o = {}; for (const k of new Set([...Object.keys(d), ...Object.keys(u || {})])) o[k] = k in d ? merge(d[k], (u || {})[k]) : u[k]; return o; }
   return u === undefined || u === null && d !== null ? d : u;
 }
+// settings from disk go through the same checks as settings saved from the page (a hand-edited or old file can't crash us);
+// a leading BOM (Windows PowerShell 5.1 writes one) is ignored
 let CONF = loadConf();
-function loadConf() { try { return merge(DEFAULTS, JSON.parse(fs.readFileSync(CONF_FILE, 'utf8'))); } catch { return merge(DEFAULTS, {}); } }
+function loadConf() {
+  let raw = {}; try { raw = JSON.parse(fs.readFileSync(CONF_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch { }
+  try { return sanitize(raw); } catch (e) { console.error('config.json ignored:', e.message); return sanitize({}); }
+}
 function sanitize(c) {
   const o = merge(DEFAULTS, c);
   o.accent = /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : DEFAULTS.accent;
@@ -58,7 +67,11 @@ function sanitize(c) {
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id) || !a || typeof a !== 'object' || !/^[\w .()-]{1,60}\.exe$/i.test(String(a.process || ''))) { delete o.apps[id]; continue; }
     a.name = String(a.name || id).slice(0, 40); a.enabled = a.enabled !== false; a.size = ['third', 'two-thirds', 'most'].includes(a.size) ? a.size : 'most';
     a.back = a.back === 'home' ? 'home' : 'behind';   // Back: tuck it behind the board (stays on the Edge) | send it to its spot on the main screen
-    a.panel = String(a.panel || '').slice(0, 60); a.exe = typeof a.exe === 'string' && /\.exe$/i.test(a.exe) ? a.exe.slice(0, 400) : ''; a.home = /^https:\/\/[\w./-]{1,200}$/.test(String(a.home || '')) ? a.home : '';
+    a.panel = String(a.panel || '').slice(0, 60);
+    // the app's own exe on a local drive (not a launcher, not a network share)
+    a.exe = typeof a.exe === 'string' && /^[A-Za-z]:\\/.test(a.exe) && path.basename(a.exe).toLowerCase() === String(a.process).toLowerCase() ? a.exe.slice(0, 400) : '';
+    a.home = /^https:\/\/[\w./-]{1,200}$/.test(String(a.home || '')) ? a.home : '';   // only a plain https link (it becomes a link in Settings)
+    a.process = String(a.process);
   }
   o.weather.units = o.weather.units === 'C' ? 'C' : 'F';
   o.launchers = (o.launchers || []).filter(a => a && a.name && a.command).slice(0, 8)
@@ -68,9 +81,13 @@ function sanitize(c) {
 
 // ---------- helper.ps1 (sound, media keys, icons): one long-running PowerShell, one JSON line per command
 let helper = null, helperQ = [], helperBuf = '';
+// the helper is restarted when it dies or stops answering, but never faster than every 2 s doubling to 60 s (a PC that
+// blocks it, e.g. antivirus or locked-down PowerShell, must not get a new powershell.exe every poll)
+let helperNext = 0, helperWait = 2000, helperTimeouts = 0, helperStarted = 0;
 function startHelper() {
-  helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
-  helperQ = []; helperBuf = '';
+  const me = helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
+  helperQ = []; helperBuf = ''; helperTimeouts = 0; helperStarted = Date.now();
+  helper.stdout.setEncoding('utf8');   // names with accents (José, Müller) must survive; helper.ps1 talks UTF-8 too
   helper.stdout.on('data', d => {
     helperBuf += d; let i;
     while ((i = helperBuf.indexOf('\n')) >= 0) {
@@ -80,16 +97,20 @@ function startHelper() {
     }
   });
   helper.stderr.on('data', d => log('helper:', String(d).trim()));
-  const gone = () => { helper = null; for (const cb of helperQ) cb({ ok: false }); helperQ = []; };
+  const gone = () => { if (helper !== me) return;   // a late event from an older helper must not touch the current one
+    helper = null; for (const cb of helperQ) cb({ ok: false }); helperQ = [];
+    helperWait = Date.now() - helperStarted < 15000 ? Math.min(60000, helperWait * 2) : 2000; helperNext = Date.now() + helperWait; };
   helper.on('error', e => { log('helper failed:', e.message); gone(); });
   helper.stdin.on('error', () => { });
   helper.on('exit', gone);
 }
 function help(cmd) {
   return new Promise(res => {
-    if (!helper) startHelper();
-    const t = setTimeout(() => res({ ok: false, why: 'timeout' }), 8000);
-    helperQ.push(r => { clearTimeout(t); res(r); });
+    if (!helper) { if (Date.now() < helperNext) return res({ ok: false, why: 'helper restarting' }); startHelper(); }
+    const me = helper;
+    const t = setTimeout(() => { res({ ok: false, why: 'timeout' });
+      if (helper === me && ++helperTimeouts >= 3) { log('helper stopped answering: restarting it'); try { me.kill(); } catch { } } }, 8000);
+    helperQ.push(r => { clearTimeout(t); if (r && r.ok !== undefined) helperTimeouts = 0; res(r); });
     try { helper.stdin.write(JSON.stringify(cmd) + '\n'); } catch { }
   });
 }
@@ -100,6 +121,7 @@ function pickDialog(o) {
   if (process.env.EB_TEST_PICK) return Promise.resolve({ ok: true, path: process.env.EB_TEST_PICK });   // tests only (tests\install-flow-test.js)
   return new Promise(res => {
     const h = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
+    h.stdout.setEncoding('utf8');
     let buf = '', done = false; const end = r => { if (done) return; done = true; clearTimeout(t); try { h.stdin.end(); } catch { } setTimeout(() => { try { h.kill(); } catch { } }, 3000); res(r); };
     const t = setTimeout(() => end({ ok: false, why: 'no file picked in 10 minutes' }), 600e3);
     h.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
@@ -210,6 +232,7 @@ async function pollSensors() {
 }
 
 // ---------- FPS: PresentMon (Intel, open source) while a game from the Games menu runs, else HWiNFO's own FPS reading
+let pmRetryAt = 0;
 let PM = null, pmKey = '', pmWhy = '', FPS = { value: null, app: null, source: null };
 const pmFrames = {};   // exe name (lowercase) -> [[arrivalMs, msBetweenPresents], ...]
 function presentMonExe() { const c = CONF.sensors.presentmon || path.join(ROOT, 'tools', 'PresentMon.exe'); return fs.existsSync(c) ? c : null; }
@@ -218,23 +241,27 @@ function pollFps() {
   const games = Object.entries(PACKS).filter(([id]) => RUNNING[id]).map(([, g]) => g.process.toLowerCase()).sort();
   const exe = presentMonExe(), usePm = (mode === 'auto' || mode === 'presentmon') && exe && games.length;
   const key = usePm ? games.join('|') : '';
-  if (key !== pmKey) {   // start / restart / stop PresentMon to follow the running games
+  if (key !== pmKey || (usePm && !PM && Date.now() > pmRetryAt)) {   // start / restart / stop PresentMon to follow the running games (a failed one: once a minute)
     if (PM) { try { PM.kill(); } catch { } PM = null; }
     pmKey = key;
     if (usePm) {
       const args = ['--output_stdout', '--no_console_stats', '--stop_existing_session', '--session_name', 'EdgeBoardFPS', '--no_track_input', '--terminate_on_proc_exit'];
       for (const gname of games) args.push('--process_name', gname);
-      PM = spawn(exe, args, { windowsHide: true }); let head = null, buf = '', err = '';
+      const me = PM = spawn(exe, args, { windowsHide: true }); let head = null, buf = '', err = '';
       PM.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
         const cols = line.split(','); if (!head) { head = cols; continue; }
         const ai = head.indexOf('Application'), fi = [head.indexOf('MsBetweenPresents'), head.indexOf('msBetweenPresents'), head.indexOf('MsBetweenAppStart')].find(x => x >= 0);
         if (ai < 0 || fi == null) continue;
         const app = (cols[ai] || '').toLowerCase(), ms = parseFloat(cols[fi]); if (!(ms > 0 && ms < 2000)) continue;
+        if (pmWhy) pmWhy = '';   // frames are coming in: any old problem is gone
         (pmFrames[app] = pmFrames[app] || []).push([Date.now(), ms]); } });
       PM.stderr.on('data', d => { err += d; });
-      PM.on('error', e => { pmWhy = 'PresentMon failed to start: ' + e.message; PM = null; });
-      PM.on('exit', code => { if (PM) { pmWhy = /access|denied|privilege|elevat|administrator/i.test(err) ? 'PresentMon needs admin or the "Performance Log Users" group (sign out and in after adding)' : (code ? 'PresentMon stopped (' + code + ')' : ''); log('presentmon exit', code, err.trim().slice(0, 200)); } PM = null; pmKey = ''; });
-      pmWhy = ''; log('presentmon started for', games.join(', '));
+      // these belong to THIS PresentMon only: a late event from an older one must not touch the new one
+      PM.on('error', e => { if (PM !== me) return; pmWhy = 'PresentMon failed to start: ' + e.message; PM = null; pmRetryAt = Date.now() + 60000; });
+      PM.on('exit', code => { if (PM !== me) return;
+        pmWhy = /access|denied|privilege|elevat|administrator/i.test(err) ? 'PresentMon needs admin or the "Performance Log Users" group (sign out and in after adding)' : (code ? 'PresentMon stopped (' + code + ')' : '');
+        log('presentmon exit', code, err.trim().slice(0, 200)); PM = null; pmRetryAt = Date.now() + 60000; });   // try again in a minute, not every second
+      log('presentmon started for', games.join(', '));
     }
   }
   // the game in front gets the number (else the busiest running game)
@@ -295,6 +322,7 @@ const RUNNING = {};
 function pollGames() {
   execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20 }, (e, out) => {
     if (e) return; const names = new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()));
+    pollApps(names);   // the same process list serves the companion apps (one tasklist every 3 s, not two)
     const anyBefore = Object.values(RUNNING).some(Boolean);
     for (const [id, g] of Object.entries(PACKS)) {
       RUNNING[id] = names.has(g.process.toLowerCase());
@@ -311,22 +339,27 @@ setInterval(pollGames, 3000); pollGames();
 let APP_TUCKED = null;   // id of an app tucked behind the board (Back with back='behind'); it stays on the Edge
 let APP_DOCKED = null;   // id of the docked app (the host window moves it, like Discord)
 const APP_RUN = {};      // is it running
-function pollApps() {
-  execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20 }, (e, out) => {
-    if (e) return; const names = new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()));
+function pollApps(names) {
+  {
     for (const [id, a] of Object.entries(CONF.apps || {})) APP_RUN[id] = names.has(a.process.toLowerCase());
     if (APP_DOCKED && !APP_RUN[APP_DOCKED] && Date.now() - appStarted > 60000) { log('app closed, undocked', APP_DOCKED); APP_DOCKED = null; }
     if (APP_TUCKED && !APP_RUN[APP_TUCKED]) APP_TUCKED = null;   // closed: next time it starts normally
     appInfo().then(i => { APP_INFO = i; }).catch(() => { });
-  });
+  }
 }
-setInterval(pollApps, 3000); setTimeout(pollApps, 500);
 let appStarted = 0, APP_INFO = {};
-// where the app's .exe is: your setting, else the running copy, else a look in the usual folders (Downloads, Desktop, Programs...)
-async function findAppExe(id) {
+// where an app's .exe is: the picked one, the running copy, else a search of the usual folders. The search result is cached
+// (a miss for 5 minutes), so an app that's switched on but not installed doesn't walk the disk every 3 s.
+const EXE_CACHE = {};   // id -> { path, at }
+async function findAppExe(id, { ignoreSaved = false, fresh = false } = {}) {
   const a = CONF.apps[id]; if (!a) return null;
-  if (a.exe && fs.existsSync(a.exe)) return a.exe;
-  if (APP_RUN[id]) { const r = await help({ cmd: 'exepath', exe: a.process }); if (r && r.ok) return r.path; }
+  if (!ignoreSaved && a.exe && fs.existsSync(a.exe)) return a.exe;
+  if (APP_RUN[id]) { const r = await help({ cmd: 'exepath', exe: a.process }); if (r && r.ok) return (EXE_CACHE[id] = { path: r.path, at: Date.now() }).path; }
+  const c = EXE_CACHE[id];
+  if (!fresh && c && (c.path ? fs.existsSync(c.path) : Date.now() - c.at < 300000)) return c.path;
+  const f = searchAppExe(a); EXE_CACHE[id] = { path: f, at: Date.now() }; return f;
+}
+function searchAppExe(a) {
   const home = os.homedir(), roots = [path.join(home, 'Downloads'), path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Games'),
     path.join(process.env.LOCALAPPDATA || '', 'Programs'), process.env.ProgramFiles, process.env['ProgramFiles(x86)'], 'C:\\Games', 'D:\\Games'].filter(Boolean);
   const want = a.process.toLowerCase();
@@ -337,6 +370,7 @@ async function findAppExe(id) {
   for (const r of roots) { const f = look(r, 3); if (f) return f; }
   return null;
 }
+const appLast = {};   // id -> last start/dock request time: a panel can't hammer an app with requests
 async function appInfo() {
   const out = {};
   for (const [id, a] of Object.entries(CONF.apps || {})) if (a.enabled) out[id] = { name: a.name, size: a.size, back: a.back, ready: !!(APP_RUN[id] || await findAppExe(id)), running: !!APP_RUN[id], docked: APP_DOCKED === id, home: a.home };
@@ -346,9 +380,13 @@ async function appAct(id, what) {
   const a = (CONF.apps || {})[id]; if (!a || !a.enabled) return { ok: false, why: 'not set up' };
   const dock = what === 'dock' || (what === 'toggle' && APP_DOCKED !== id);
   if (!dock) { if (APP_DOCKED === id) { APP_DOCKED = null; APP_TUCKED = CONF.apps[id] && CONF.apps[id].back === 'behind' ? id : null; } log('app undock', id, APP_TUCKED ? '(tucked behind the board)' : ''); return { ok: true, docked: false }; }
+  if (Date.now() - (appLast[id] || 0) < 2000) return { ok: false, why: 'busy' }; appLast[id] = Date.now();
   if (!APP_RUN[id]) {
-    const exe = await findAppExe(id); if (!exe) return { ok: false, why: 'not found', home: a.home };
-    spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    const exe = await findAppExe(id, { fresh: true }); if (!exe) return { ok: false, why: 'not found', home: a.home };
+    const started = await new Promise(res => {   // a start that fails (admin rights, antivirus, deleted) must not take the board down
+      let c; try { c = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false }); } catch (e) { log('app start failed', id, e.message); return res(false); }
+      c.once('spawn', () => { c.unref(); res(true); }); c.once('error', e => { log('app start failed', id, e.message); res(false); }); });
+    if (!started) return { ok: false, why: 'could not start it' };
     APP_RUN[id] = true; appStarted = Date.now(); log('app start', id, exe);
   }
   APP_DOCKED = id; APP_TUCKED = null; log('app dock', id); return { ok: true, docked: true };
@@ -434,7 +472,7 @@ const shownOverIcue = () => PAGE !== 'board' || GOTO.n > GOTO.done;   // in iCUE
 // ---------- actions from the board
 function run(cmd) {   // start an app (its own window takes focus, which is what you want when you tap an app button)
   const expanded = cmd.replace(/%([^%]+)%/g, (m, v) => process.env[v] ?? m);
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(expanded)) return spawn('cmd.exe', ['/c', 'start', '""', expanded], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', e => log('launch failed', e.message)).unref();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(expanded)) return spawn('rundll32.exe', ['url.dll,FileProtocolHandler', expanded], { detached: true, stdio: 'ignore', windowsHide: true })   // no cmd: an & in a link stays part of the link.on('error', e => log('launch failed', e.message)).unref();
   spawn(expanded, { shell: true, detached: true, stdio: 'ignore', windowsHide: false }).on('error', e => log('launch failed', e.message)).unref();
 }
 async function act(a, arg) {
@@ -447,6 +485,7 @@ async function act(a, arg) {
     case 'mic': AUDIO = await help({ cmd: 'mic' }); return { ok: true, audio: AUDIO };
     case 'media': await help({ cmd: 'media', key: { Previous: 'prev', PlayPause: 'play', Next: 'next' }[arg] || arg }); return { ok: true };
     case 'app': return appAct(String(arg && arg.id || ''), String(arg && arg.do || 'toggle'));
+    case 'all_home': { DOCKED = false; DOCK_SLOT = null; APP_DOCKED = null; APP_TUCKED = null; log('everything sent home (installer/uninstaller)'); return { ok: true }; }   // before a stop: Discord + app back to the main screen
     case 'apps': return { ok: true, apps: await appInfo() };
     case 'discord': DOCKED = !DOCKED; if (!DOCKED) DOCK_SLOT = null; log('discord dock', DOCKED); return { ok: true, docked: DOCKED };
     case 'launch': { const app = CONF.launchers.find(x => x.name === arg); if (!app) return { ok: false }; run(app.command); return { ok: true }; }
@@ -474,19 +513,27 @@ async function act(a, arg) {
 // ---------- taps from the host window -> the board page in its own Chrome (DevTools on loopback)
 let cdp = null, cdpId = 0, PAGE_DPR = 1;
 let HOST = { on: '', w: 0, h: 0 };   // the screen the host put the board on (it reports it every poll)
-async function cdpConnect() {
-  if (cdp && cdp.readyState === 1) return cdp;
-  const pages = await getJson('http://127.0.0.1:' + CDP_PORT + '/json');
-  const pg = (pages || []).find(p => p.type === 'page' && p.url.startsWith('http://127.0.0.1:' + PORT + '/') && !p.url.includes('/settings'));
-  if (!pg) throw new Error('board page not found');
-  cdp = new WebSocket(pg.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { cdp.onopen = res; cdp.onerror = () => rej(new Error('cdp connect failed')); });
-  cdp.onclose = () => { cdp = null; };
-  return cdp;
+// one connection to the board page, shared: taps that arrive while it is connecting wait for the same attempt
+let cdpConnecting = null;
+function cdpConnect() {
+  if (cdp && cdp.readyState === 1) return Promise.resolve(cdp);
+  if (cdpConnecting) return cdpConnecting;
+  cdpConnecting = (async () => {
+    const pages = await getJson('http://127.0.0.1:' + CDP_PORT + '/json');
+    const pg = (pages || []).find(p => p.type === 'page' && p.url.startsWith('http://127.0.0.1:' + PORT + '/') && !p.url.includes('/settings'));
+    if (!pg) throw new Error('board page not found');
+    const ws = new WebSocket(pg.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('cdp connect failed')); });
+    ws.onclose = () => { if (cdp === ws) cdp = null; };   // only forget THIS socket
+    if (cdp && cdp !== ws) try { cdp.close(); } catch { }
+    return (cdp = ws);
+  })().finally(() => { cdpConnecting = null; });
+  return cdpConnecting;
 }
 async function cdpSend(method, params) { const ws = await cdpConnect(); ws.send(JSON.stringify({ id: ++cdpId, method, params })); }
 async function tap(t) {
   const x = Number(t.x) / PAGE_DPR, y = Number(t.y) / PAGE_DPR;   // host sends real pixels; the page works in scaled ones
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !['down', 'up', 'move'].includes(t.type)) return;
   if (t.type === 'down') await cdpSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', pointerType: 'mouse' });
   const type = t.type === 'down' ? 'mousePressed' : t.type === 'up' ? 'mouseReleased' : 'mouseMoved';
   await cdpSend('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: t.type === 'up' ? 0 : 1, clickCount: 1, pointerType: 'mouse' });
@@ -505,7 +552,7 @@ function gameInfo(id) {
 }
 function state() {
   const games = {}; for (const id of Object.keys(PACKS)) games[id] = gameInfo(id);
-  return { goto: GOTO, conf: CONF, sensors: S, fps: FPS, audio: AUDIO, weather: WX, docked: DOCKED, apps: APP_INFO, games, host: HOST, now: Date.now() };
+  return { goto: GOTO, conf: CONF, sensors: S, fps: FPS, audio: AUDIO, weather: WX, docked: DOCKED, apps: Object.fromEntries(Object.entries(APP_INFO).map(([k, v]) => [k, { ...v, docked: APP_DOCKED === k }])), games, host: HOST, now: Date.now() };
 }
 // ---------- game panel packs: install / make / remove / share (from the Game panels page on your main screen)
 const PENDING = new Map();   // checked-but-not-installed packs, by a one-time token
@@ -564,7 +611,7 @@ async function packApi(name, b) {
     case 'exe': { const e = await findExe(b.id); return { ok: !!e, path: e || '', process: PACKS[b.id] ? PACKS[b.id].process : '' }; }
     case 'icue': {   // export a button panel as an iCUE widget (Downloads\<Name>.icuewidget), built by Corsair's packer
       const g = PACKS[b.id]; if (!g || g.panel.type !== 'buttons') return { ok: false, why: 'only button panels can become iCUE widgets' };
-      try { const f = require('./tools/icue-panel').build(g, path.join(os.homedir(), 'Downloads'));
+      try { const f = await require('./tools/icue-panel').build(g, path.join(os.homedir(), 'Downloads'));
         spawn('explorer.exe', ['/select,', f], { detached: true, stdio: 'ignore' }).unref(); return { ok: true, file: f }; }
       catch (e) { log('icue export', e.message); return { ok: false, why: e.message.slice(0, 300) }; }
     }
@@ -627,13 +674,15 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET') {
       if (url.pathname === '/api/state') {
-        const d = parseFloat(url.searchParams.get('dpr')); if (d > 0.5 && d < 5) PAGE_DPR = d;
-        const pg = url.searchParams.get('page'); if (pg && /^(board|games|game:[a-z0-9-]{1,40})$/.test(pg)) PAGE = pg;
-        const done = Number(url.searchParams.get('goto_done')); if (done >= 0 && done <= GOTO.n) GOTO.done = done;
+        if (req.headers['x-eb'] === '1') {   // only our own page may change these (a website could load the URL as an image, but can't add the header)
+          const d = parseFloat(url.searchParams.get('dpr')); if (d > 0.5 && d < 5) PAGE_DPR = d;
+          const pg = url.searchParams.get('page'); if (pg && /^(board|games|game:[a-z0-9-]{1,40})$/.test(pg)) PAGE = pg;
+          const done = Number(url.searchParams.get('goto_done')); if (done >= 0 && done <= GOTO.n) GOTO.done = done;
+        }
         return send(res, 200, state());
       }
       if (url.pathname === '/api/host') {
-        if (url.searchParams.has('on')) HOST = { on: url.searchParams.get('on').slice(0, 40), w: +url.searchParams.get('w') || 0, h: +url.searchParams.get('h') || 0 };
+        if (url.searchParams.has('on') && req.headers['x-eb'] === '1') HOST = { on: url.searchParams.get('on').slice(0, 40), w: +url.searchParams.get('w') || 0, h: +url.searchParams.get('h') || 0 };
         return send(res, 200, { screen: CONF.screen, enabled: CONF.enabled && (CONF.mode === 'board' || shownOverIcue()), mode: CONF.mode, power: CONF.enabled, docked: CONF.enabled && DOCKED && (CONF.buttons.discord_dock || CONF.mode === 'icue'), third: DOCK_SLOT || CONF.discord_third, hideMembers: CONF.discord_hide_members, pointerReturn: CONF.pointer_return, app: appPlace(), tuck: appTuck() });
       }
       if (url.pathname === '/api/screens') { const r = await help({ cmd: 'screens' }); return send(res, 200, Object.assign({ host: HOST, want: CONF.screen }, r || {})); }
@@ -645,7 +694,7 @@ const server = http.createServer(async (req, res) => {
         const d = await getHttps('https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name=' + encodeURIComponent(q));
         return send(res, 200, (d && d.results) || []);
       }
-      const ic = /^\/icon\/([a-z0-9]+)$/.exec(url.pathname);
+      const ic = /^\/icon\/([a-z0-9-]{1,40})$/.exec(url.pathname);   // ids may contain dashes
       if (ic && PACKS[ic[1]]) { const p = await gameIcon(ic[1]); return p ? send(res, 200, fs.readFileSync(p), 'image/png') : send(res, 404, 'no icon', 'text/plain'); }
       if (url.pathname === '/help/game-panels') return send(res, 200, fs.readFileSync(path.join(ROOT, 'GAME-PANELS.md')), 'text/plain; charset=utf-8');
       let f = url.pathname === '/' ? 'index.html' : url.pathname === '/settings' ? 'settings.html' : url.pathname === '/games' ? 'games.html' : url.pathname.slice(1);
@@ -657,7 +706,7 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req) || {}, id = String(b.id || ''); if (!(CONF.apps || {})[id]) return send(res, 200, { ok: false });
       if (b.pick) { const r = await pickDialog({ kind: 'file', filter: 'Programs (*.exe)|*.exe', title: 'Pick ' + CONF.apps[id].name + "'s .exe" });
         return send(res, 200, r && r.ok ? { ok: true, path: r.path } : { ok: false, why: 'cancelled' }); }
-      const save = CONF.apps[id].exe; CONF.apps[id].exe = ''; const f = await findAppExe(id); CONF.apps[id].exe = save;
+      const f = await findAppExe(id, { ignoreSaved: true, fresh: true });
       return send(res, 200, { ok: !!f, path: f || '' });
     }
     if (req.method === 'POST' && url.pathname === '/api/act') { const b = await body(req); return send(res, 200, b ? await act(b.act, b.arg) : { ok: false }); }

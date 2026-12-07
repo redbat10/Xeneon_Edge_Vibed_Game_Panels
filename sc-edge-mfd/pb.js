@@ -167,7 +167,8 @@ function decodeMessage(schema, typeName, buf) {
 function rawPackedVarints(buf) { const out = []; let p = 0; while (p < buf.length) { let v; [v, p] = readVarint(buf, p); out.push(v); } return out; }
 
 // Minimal encoder for requests (string / varint / bool fields only).
-function encVarint(n) { n = BigInt(n); const b = []; do { let x = Number(n & 0x7fn); n >>= 7n; if (n) x |= 0x80; b.push(x); } while (n); return Buffer.from(b); }
+function encVarint(n) { n = BigInt.asUintN(64, BigInt(n));   // negatives as 64-bit (protobuf's rule): the loop always ends
+  const b = []; do { let x = Number(n & 0x7fn); n >>= 7n; if (n) x |= 0x80; b.push(x); } while (n); return Buffer.from(b); }
 function encodeMessage(schema, typeName, obj) {
   const m = schema.messages[typeName]; const parts = [];
   for (const f of (m.field || [])) {

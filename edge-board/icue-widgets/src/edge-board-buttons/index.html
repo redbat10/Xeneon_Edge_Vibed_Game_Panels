@@ -155,9 +155,13 @@ function readSensors() {   // without iCUE, ask() answers null: labels and layou
 var FP = null;
 function fpsUp() { FP = window.plugins && window.plugins.Fpsdataprovider; if (!FP) return;
   FP.asyncResponse.connect(function (id, v) { var cb = waiting[id]; if (cb) { delete waiting[id]; cb(v); } }); readFps(); }
+// one question at a time; no answer in 3 s (no game running) = hide the FPS and forget the question
+var fpsAsk = null;
 function readFps() { if (!FP || !$('fps')) return; if (!g('showFps', true)) { $('fps').classList.add('hidden'); return; }
-  var id = reqN++; waiting[id] = function (v) { var n = num(v); $('fps').classList.toggle('hidden', !(n > 0)); if (n > 0) $('fpsv').textContent = Math.round(n); };
-  try { FP.getCurrentFps(id); } catch (e) { delete waiting[id]; } }
+  if (fpsAsk !== null) return;
+  var id = fpsAsk = reqN++, t = setTimeout(function () { if (waiting[id]) { delete waiting[id]; $('fps').classList.add('hidden'); } if (fpsAsk === id) fpsAsk = null; }, 3000);
+  waiting[id] = function (v) { clearTimeout(t); if (fpsAsk === id) fpsAsk = null; var n = num(v); $('fps').classList.toggle('hidden', !(n > 0)); if (n > 0) $('fpsv').textContent = Math.round(n); };
+  try { FP.getCurrentFps(id); } catch (e) { clearTimeout(t); delete waiting[id]; fpsAsk = null; } }
 // ---- buttons: ask the Edge Board on this PC (it does what iCUE widgets aren't allowed to: move Discord, keys, sound)
 var ST = null;
 function call(name, qs, post) { return fetch(API + name + (qs ? '?' + qs : ''), { method: post ? 'POST' : 'GET', cache: 'no-store' })
@@ -185,8 +189,9 @@ function paint() {
   if (note) note.textContent = !ST ? 'Edge Board not running' : !ST.on ? 'Edge Board is switched off' : '';
   var d = $('b-dock'); if (d) { d.classList.toggle('off', off); d.classList.toggle('on', !!(ST && ST.docked)); d.querySelector('em').textContent = ST && ST.docked ? 'Undock' : 'Dock'; }
   var gm = $('b-games'); if (gm) { gm.classList.toggle('off', off); gm.classList.toggle('on', !!(ST && (ST.page !== 'board' || (ST.games && ST.games.length)))); }
-  if (ST && ST.audio && $('v-mute')) { var a = ST.audio; $('v-mute').querySelector('em').textContent = a.muted ? 'Muted' : (a.volume == null ? '--' : a.volume + '%');
-    $('v-mute').classList.toggle('alert', !!a.muted); $('v-mic').classList.toggle('alert', !!a.mic_muted); $('v-mic').querySelector('em').textContent = a.mic_muted ? 'Mic off' : 'Mic'; }
+  var vm = $('v-mute'), mic = $('v-mic'), a = ST && ST.audio;   // each one only if it is switched on in the widget
+  if (a && vm) { vm.querySelector('em').textContent = a.muted ? 'Muted' : (a.volume == null ? '--' : a.volume + '%'); vm.classList.toggle('alert', !!a.muted); }
+  if (a && mic) { mic.classList.toggle('alert', !!a.mic_muted); mic.querySelector('em').textContent = a.mic_muted ? 'Mic off' : 'Mic'; }
   document.querySelectorAll('#rowbox button').forEach(function (b) { b.classList.toggle('off', off); });
 }
 function apply() { look(); fit(); drawIcons(); tickClock(); if (typeof weather === 'function') weather(false); if (typeof buildButtons === 'function') buildButtons(); readSensors(); readFps(); }

@@ -31,6 +31,10 @@ function log(...a) {
   try { fs.appendFileSync(LOG, line + '\n'); } catch { }
 }
 
+// last line of defence for an 8-hour session: log anything unexpected and keep running
+process.on('uncaughtException', e => { try { log('unexpected error (kept running):', e && e.stack || e); } catch { } });
+process.on('unhandledRejection', e => { try { log('unexpected error (kept running):', e && e.stack || e); } catch { } });
+
 // ---------- pick channel (LIVE/PTU/...) by most recent Game.log ----------
 let runningChannel = null; // channel folder of the StarCitizen.exe that is running right now
 function pickChannel() {
@@ -52,9 +56,10 @@ let schema = null, schemaKey = '', canTrigger = false, channel = null;
 function ensureSchema() {
   const pick = pickChannel();
   if (!pick) { if (!schema) log('No StarCitizen.exe found under', SC_DIR); return; }
-  const st = fs.statSync(pick.exe);
+  let st; try { st = fs.statSync(pick.exe); } catch (e) { return; }   // the launcher may be patching it: try again next round
   const key = pick.exe + '|' + st.size + '|' + st.mtimeMs;
   if (key === schemaKey) return;
+  if (key === schemaFail.key && Date.now() - schemaFail.at < 60000) return;   // it just failed: heavy re-read once a minute, not every 3 s
   const cache = path.join(HERE, 'cache', 'schema-' + pick.ch + '-' + st.size + '.json');
   try {
     if (fs.existsSync(cache)) schema = JSON.parse(fs.readFileSync(cache));
@@ -69,8 +74,9 @@ function ensureSchema() {
     const methods = (schema.services[0]?.method || []).map(m => m.name);
     canTrigger = methods.includes('TriggerGameAction');
     log('Schema ready:', pick.ch, 'methods:', methods.join(', '));
-  } catch (e) { log('Schema error:', e.message); }
+  } catch (e) { if (schemaFail.key !== key) log('Schema error:', e.message); schemaFail = { key, at: Date.now() }; }
 }
+let schemaFail = { key: '', at: 0 }, bindFail = { key: '', at: 0 };
 
 // ---------- keybinds ----------
 let bindings = null, bindKey = '';
@@ -80,8 +86,9 @@ function ensureBindings() {
   const p4 = path.join(SC_DIR, pick.ch, 'Data.p4k');
   const k = pick.ch + '|' + (fs.existsSync(um) ? fs.statSync(um).mtimeMs : 0) + '|' + (fs.existsSync(p4) ? fs.statSync(p4).size : 0);
   if (k === bindKey) return;
+  if (k === bindFail.key && Date.now() - bindFail.at < 60000) return;   // same as above for the keybinds
   try { bindings = keys.loadBindings(SC_DIR, pick.ch, path.join(HERE, 'cache')); bindKey = k; log('Keybinds loaded:', Object.keys(bindings.actions).length, 'actions,', bindings.overrides, 'keyboard rebinds'); dirtyLayout = true; }
-  catch (e) { log('Keybind load error:', e.message); }
+  catch (e) { if (bindFail.key !== k) log('Keybind load error:', e.message); bindFail = { key: k, at: Date.now() }; }
 }
 let dirtyLayout = true;
 let sender = null;
@@ -106,8 +113,8 @@ function routeFor(name) {
 let CUSTOM = custom.load(HERE, PAGES);
 function withRoute(t) {
   const o = { ...t };
-  if (t.t === 'btn' && t.app) o.route = 'app';   // companion app (set up in the Edge Board): the board docks it, no game key
-  else if (t.t === 'btn' && t.a) { const c = comboFor(t.a); o.route = routeFor(t.a); o.kb = c ? c.kb : ''; }
+  if (t.t === 'btn' && t.a) { const c = comboFor(t.a); o.route = routeFor(t.a); o.kb = c ? c.kb : ''; }   // also swap tiles (action + app): the panel shows the action when the app is off
+  else if (t.t === 'btn' && t.app) o.route = 'app';   // companion app (set up in the Edge Board): the board docks it, no game key
   else if (t.t === 'btn') o.route = 'status';
   if (t.items) o.items = t.items.map(withRoute);
   return o;
@@ -179,6 +186,8 @@ async function pressNow(name, phase, ms) {
   }
   const wheel = combo.mouse === 'wu' || combo.mouse === 'wd';
   if (phase === 'down') {
+    const old = holding.get(name);   // a second 'down' (lost lift, two fingers): let the first one go before holding again
+    if (old) { holding.delete(name); clearTimeout(old.safety); if (old.wheelTimer) clearInterval(old.wheelTimer); else s.up(old.combo); }
     if (wheel) { s.down(combo); const t = setInterval(() => s.down(combo), 90); holding.set(name, { combo, wheelTimer: t }); }
     else { s.down(combo); holding.set(name, { combo }); }
     const eu = earlyUp.get(name); earlyUp.delete(name);
@@ -187,13 +196,13 @@ async function pressNow(name, phase, ms) {
       if (h) { if (h.wheelTimer) clearInterval(h.wheelTimer); else s.up(h.combo); }
       return { ok: true, status: 'KEY' };
     }
-    setTimeout(() => { if (holding.has(name)) press(name, 'up'); }, 8000); // safety release
+    const h0 = holding.get(name); if (h0) h0.safety = setTimeout(() => { if (holding.get(name) === h0) press(name, 'up'); }, 8000);   // safety release: only THIS hold
     return { ok: true, status: 'HOLDING' };
   }
   if (phase === 'up') {
     earlyUp.delete(name);
     const h = holding.get(name); holding.delete(name);
-    if (h) { if (h.wheelTimer) clearInterval(h.wheelTimer); else s.up(h.combo); }
+    if (h) { clearTimeout(h.safety); if (h.wheelTimer) clearInterval(h.wheelTimer); else s.up(h.combo); }
     return { ok: true, status: 'RELEASED' };
   }
   if (wheel) { s.down(combo); return { ok: true, status: 'KEY' }; }
@@ -203,15 +212,18 @@ async function pressNow(name, phase, ms) {
 }
 
 function scRunning() {
-  return new Promise(r => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { windowsHide: true }, (e, out) => r(/StarCitizen\.exe/i.test(out || ''))));
+  // null = couldn't tell (tasklist failed): the caller keeps what it knew, a hiccup must not read as "game closed"
+  return new Promise(r => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { windowsHide: true, timeout: 10000 }, (e, out) => r(e ? null : /StarCitizen\.exe/i.test(out || ''))));
 }
 // Is StarCitizen.exe running? (checked every 4 s; drives the MFD window showing/hiding)
 function scExePath() {
   return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '(Get-Process StarCitizen -ErrorAction SilentlyContinue | Select-Object -First 1).Path'], { windowsHide: true }, (e, out) => r((out || '').trim())));
 }
+let checking = false;
 async function checkGame() {
-  const r = MOCK ? !args.includes('--mock-idle') : await scRunning();
-  if (r === state.gameRunning) return;
+  if (checking) return; checking = true;   // a slow tasklist must not overlap the next check
+  let r; try { r = MOCK ? !args.includes('--mock-idle') : await scRunning(); } finally { checking = false; }
+  if (r === null || r === state.gameRunning) return;
   state.gameRunning = r; dirty = true;
   if (r && !MOCK) {
     const exe = await scExePath();
@@ -229,8 +241,9 @@ async function setupKeys(apply) {
   const names = custom.actionsUsed(CUSTOM).filter(n => !BLOCKED.has(n));
   const plan = keys.planBindings(bindings, names);
   if (!apply) return { ok: true, plan };
-  if (await scRunning()) return { ok: false, message: 'Close Star Citizen first, it overwrites keybinds when it exits.' };
-  const r = keys.applyBindings(SC_DIR, channel || pickChannel().ch, plan);
+  if (await scRunning() !== false) return { ok: false, message: 'Close Star Citizen first, it overwrites keybinds when it exits.' };
+  const pc = pickChannel(); if (!pc) return { ok: false, message: 'Star Citizen folder not found' };
+  const r = keys.applyBindings(SC_DIR, pc.ch, plan);   // the same channel the plan was made from
   bindKey = ''; ensureBindings();
   log('Set up keys: added', r.count, 'binds; backup', r.backup);
   return { ok: true, added: r.count, backup: r.backup };
@@ -239,15 +252,20 @@ async function setupKeys(apply) {
 // ---------- taps forwarded from the no-focus host window -> Chrome page via DevTools protocol ----------
 const CDP_PORT = Number(opt('cdp-port', 29431));
 let cdp = null, cdpId = 0;
-async function cdpConnect() {
-  if (cdp && cdp.readyState === 1) return cdp;
-  const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
-  const pg = list.find(t => t.type === 'page' && String(t.url).includes(':' + PORT));
-  if (!pg) throw new Error('MFD page not found in Chrome');
-  cdp = new WebSocket(pg.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { cdp.onopen = res; cdp.onerror = () => rej(new Error('cdp connect failed')); });
-  cdp.onclose = () => { cdp = null; };
-  return cdp;
+let cdpConnecting = null;   // taps arriving while connecting share one attempt
+function cdpConnect() {
+  if (cdp && cdp.readyState === 1) return Promise.resolve(cdp);
+  if (cdpConnecting) return cdpConnecting;
+  cdpConnecting = (async () => {
+    const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json`)).json();
+    const pg = list.find(t => t.type === 'page' && String(t.url).includes(':' + PORT));
+    if (!pg) throw new Error('MFD page not found in Chrome');
+    const ws = new WebSocket(pg.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('cdp connect failed')); });
+    ws.onclose = () => { if (cdp === ws) cdp = null; };
+    return (cdp = ws);
+  })().finally(() => { cdpConnecting = null; });
+  return cdpConnecting;
 }
 async function cdpSend(method, params) { const ws = await cdpConnect(); ws.send(JSON.stringify({ id: ++cdpId, method, params })); }
 async function forwardTap(t) {
@@ -359,7 +377,7 @@ function grpcCall(method, reqType, resType, reqObj, { stream = false, onMsg, tim
         try { last = pb.decodeMessage(schema, resType, body); if (onMsg) onMsg(last); } catch (e) { log('decode error', e.message); }
       }
     });
-    req.on('end', () => { clearTimeout(timer); if (status && status !== '0') reject(new Error('grpc ' + status + ' ' + decodeURIComponent(msg))); else resolve(last); });
+    req.on('end', () => { clearTimeout(timer); if (status && status !== '0') reject(new Error('grpc ' + status + ' ' + (() => { try { return decodeURIComponent(msg); } catch { return msg; } })())); else resolve(last); });
     req.on('error', e => { clearTimeout(timer); reject(e); });
     req.end(frameMsg(pb.encodeMessage(schema, reqType, reqObj || {})));
   });
@@ -399,7 +417,7 @@ async function trigger(action, holdMs) {
   if (MOCK) { mockAction(action); return { ok: true, status: 'MOCK_API' }; }
   if (!canTrigger) return { ok: false, status: 'GAME_HAS_NO_BUTTON_API_YET' };
   if (state.actions.length && !state.actions.includes(action)) return { ok: false, status: 'UNKNOWN_ACTION' };
-  const req = { action_name: action }; if (holdMs) req.hold_ms = Math.min(Number(holdMs) || 0, 5000);
+  const req = { action_name: action }; if (holdMs) req.hold_ms = Math.max(0, Math.min(5000, Math.round(Number(holdMs) || 0)));   // never negative (would hang the encoder)
   const r = await grpcCall('TriggerGameAction', T('TriggerGameActionRequest'), T('TriggerGameActionResponse'), req);
   const st = (r && r.status) || 'UNSPECIFIED';
   return { ok: /_OK$/.test(st), status: st.replace('TRIGGER_GAME_ACTION_STATUS_', ''), message: r && r.message };
@@ -471,19 +489,21 @@ setInterval(() => {
   if (dirtyLayout || state.actions.length !== lastActionsLen) { dirtyLayout = false; lastActionsLen = state.actions.length; layoutVersion++; dirty = true; }
   if (!dirty) return; dirty = false;
   const data = 'data: ' + JSON.stringify(publicState()) + '\n\n';
-  for (const r of clients) r.write(data);
+  for (const r of clients) sse(r, data);
 }, 100); // 10 updates/s to the panel
-setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 15000);
+setInterval(() => { for (const r of clients) sse(r, ': ping\n\n'); }, 15000);
+// a frozen tab or sleeping tablet stops reading: past 1 MB waiting, drop it (it reconnects when it wakes) instead of buffering all night
+function sse(r, data) { if (r.writableLength > 1e6) { clients.delete(r); try { r.destroy(); } catch { } return; } r.write(data); }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://x');
+  let url; try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }   // e.g. "//": a bad address must not stop the service
   // Only the panel page and the host window may act: block other websites (no CORS, custom header required,
   // and the Host header must be our loopback address to stop DNS-rebinding tricks).
   const hostOk = /^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '');
   const acting = req.method !== 'GET' || url.pathname === '/api/tap';
   if (!hostOk || (acting && req.headers['x-mfd'] !== '1')) { res.writeHead(403); return res.end('forbidden'); }
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/mfd.html')) {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*" });   // only pages on this PC may show it in a frame
     return res.end(fs.readFileSync(path.join(HERE, 'mfd.html')));
   }
   // ship pictures: only plain file names from icons/ships
@@ -533,7 +553,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && (url.pathname === '/editor' || url.pathname === '/editor.html')) {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*" });   // only pages on this PC may show it in a frame
     return res.end(fs.readFileSync(path.join(HERE, 'editor.html')));
   }
   // mining data (RS table + ores per place): read the saved copy; update only when the user presses Update
@@ -546,7 +566,7 @@ const server = http.createServer(async (req, res) => {
     MINING_BUSY = true;
     require('./mining').update().then(r => { log('mining data updated', r.version, r.ores, 'ores', r.locations, 'places'); return r; },
       e => { log('mining data update failed:', e.message); return { ok: false, message: e.message }; })
-      .then(r => { MINING_BUSY = false; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(r)); });
+      .then(r => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(r)); }).finally(() => { MINING_BUSY = false; });
     return;
   }
   if (req.method === 'GET' && url.pathname === '/api/custom') {
@@ -572,7 +592,7 @@ const server = http.createServer(async (req, res) => {
         if (url.pathname === '/api/custom') { CUSTOM = custom.save(HERE, JSON.parse(body || '{}'), PAGES); out = { ok: true }; log('Customisation saved'); }
         else if (url.pathname === '/api/custom/reset') { custom.reset(HERE); CUSTOM = custom.load(HERE, PAGES); out = { ok: true }; log('Customisation reset to defaults'); }
         else if (url.pathname === '/api/export-icue') out = await require('./icue-export').build(HERE, PORT, log);
-        else if (url.pathname === '/api/export-keys') { const pk = pickChannel(); out = pk ? require('./tools/export-sc-keys').exportKeys(SC_DIR, pk.ch) : { ok: false, message: 'Star Citizen not found' }; }
+        else if (url.pathname === '/api/export-keys') { const pk = pickChannel(); out = pk ? require('./tools/export-sc-keys').exportKeys(SC_DIR, pk.ch, undefined, custom.actionsUsed(CUSTOM)) : { ok: false, message: 'Star Citizen not found' }; }
         else {   // show an exported file in Explorer (fixed paths only)
           const which = (JSON.parse(body || '{}').which === 'keys') ? path.join(HERE, 'share-keys', 'layout_SC_Edge_MFD_exported.xml') : path.join(HERE, 'dist', 'sc-edge-mfd.icuewidget');
           execFile('explorer.exe', ['/select,', which]); out = { ok: true };

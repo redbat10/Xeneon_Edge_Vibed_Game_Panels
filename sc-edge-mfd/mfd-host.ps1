@@ -9,20 +9,37 @@ param([int]$DiscordWidth = 960, [int]$X = [int]::MinValue, [int]$Y = 0, [int]$W 
       [switch]$CompileOnly)   # keep the real Discord window in the space right of the MFD, above iCUE's widgets
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# real pixels on every screen whatever its Windows scaling, so the Edge is found and taps land right
+Add-Type -Name Dpi -Namespace MFD -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v);'
+try { [MFD.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Net.Http, UIAutomationClient, UIAutomationTypes @'
 using System; using System.Drawing; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms;
-using System.Collections.Concurrent; using System.Threading; using System.Net.Http; using System.Windows.Automation;
+using System.Collections.Concurrent; using System.Collections.Generic; using System.Threading; using System.Net.Http; using System.Windows.Automation;
 public class NoFocusHost : Form {
   public IntPtr Child = IntPtr.Zero; public int TopCrop = 0; public string Api = "";
-  BlockingCollection<string> q = new BlockingCollection<string>();
+  BlockingCollection<KeyValuePair<int, string>> q = new BlockingCollection<KeyValuePair<int, string>>();   // (when, tap url)
   bool down = false, touchDown = false;
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
+  [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint WinThread(IntPtr h, IntPtr p);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // hand the keyboard from 'from' (which just took it) back to 'to'
+  static void GiveTo(IntPtr to, IntPtr from) { uint a = WinThread(from, IntPtr.Zero), me = GetCurrentThreadId();
+    AttachThreadInput(a, me, true); SetForegroundWindow(to); AttachThreadInput(a, me, false); }
   [DllImport("user32.dll")] static extern bool GetPointerType(uint id, out uint type);
   public NoFocusHost() {
     FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; BackColor = Color.FromArgb(5, 9, 13);
     StartPosition = FormStartPosition.Manual; Text = "SC Edge MFD Host";
     var t = new Thread(() => { var http = new HttpClient(); http.DefaultRequestHeaders.Add("x-mfd", "1"); http.Timeout = TimeSpan.FromSeconds(3);
-      foreach (var u in q.GetConsumingEnumerable()) { try { http.GetAsync(u).Wait(); } catch { } } });
+      foreach (var e in q.GetConsumingEnumerable()) {
+        // bridge slow or restarting: drop taps older than half a second (a late press would hit a game key long after your finger left);
+        // a lift is always sent; of several queued moves only the newest matters
+        bool up = e.Value.Contains("type=up");
+        if (!up && Environment.TickCount - e.Key > 500) continue;
+        if (e.Value.Contains("type=move") && q.Count > 0) continue;
+        try { using (var r = http.GetAsync(e.Value).Result) { } } catch { } } });
     t.IsBackground = true; t.Start();
   }
   public bool AlwaysShow = false, PinDiscord = false; public Rectangle DiscordRect;
@@ -85,8 +102,9 @@ public class NoFocusHost : Form {
     RECT r; GetWindowRect(d, out r);
     if (!pinnedThisSession) {
       if (!OnEdge(r)) {                               // remember the home spot (survives restarts)
-        bool max = IsZoomed(d); if (max) { ShowWindow(d, 9); Thread.Sleep(150); GetWindowRect(d, out r); }
-        try { System.IO.File.WriteAllText(HomeFile, r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
+        IntPtr fg0 = GetForegroundWindow();
+        bool max = IsZoomed(d); if (max) { ShowWindow(d, 9); Thread.Sleep(150); GetWindowRect(d, out r); if (fg0 != IntPtr.Zero && fg0 != d && GetForegroundWindow() == d) GiveTo(fg0, d); }   // restoring activates it: give the keyboard back
+        if (!IsIconic(d) && r.R - r.L >= 400 && r.B - r.T >= 300) try { System.IO.File.WriteAllText(HomeFile, r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
       }
       if (IsIconic(d)) ShowWindow(d, 4);              // SW_SHOWNOACTIVATE
       PlaceVisible(d, DiscordRect, new IntPtr(-1));
@@ -107,7 +125,7 @@ public class NoFocusHost : Form {
     try {
       var p = System.IO.File.ReadAllText(HomeFile).Split(',');
       SetWindowPos(d, new IntPtr(-2), int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), 0x0010);
-      if (p.Length > 4 && p[4] == "1") ShowWindow(d, 3);                     // was maximized
+      if (p.Length > 4 && p[4] == "1") { IntPtr fg0 = GetForegroundWindow(); ShowWindow(d, 3); if (fg0 != IntPtr.Zero && fg0 != d && GetForegroundWindow() == d) GiveTo(fg0, d); }   // was maximized (keyboard stays with you)
     } catch { }
   }
   [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
@@ -155,7 +173,7 @@ public class NoFocusHost : Form {
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008; return cp; } }
-  void Fwd(string type, int x, int y) { q.Add(Api + "/api/tap?type=" + type + "&x=" + x + "&y=" + y); }
+  void Fwd(string type, int x, int y) { q.Add(new KeyValuePair<int, string>(Environment.TickCount, Api + "/api/tap?type=" + type + "&x=" + x + "&y=" + y)); }
   protected override void WndProc(ref Message m) {
     switch (m.Msg) {
       case 0x0021: m.Result = (IntPtr)3; return;                      // WM_MOUSEACTIVATE -> MA_NOACTIVATE
@@ -248,7 +266,7 @@ $profileDir = Join-Path $here 'cache\chrome-mfd'
 # reuse the panel's Chrome only if it still shows the panel page (it closes when an old host window is killed)
 $cdpUp = $false; try { $pages = Invoke-RestMethod "http://127.0.0.1:$CdpPort/json" -TimeoutSec 2; $cdpUp = [bool]($pages | Where-Object { $_.type -eq 'page' -and $_.url -like "$Url*" }) } catch {}
 if (-not $cdpUp) {
-  Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep 1
   $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
              "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -266,10 +284,10 @@ try {
   $tgt = (Invoke-RestMethod "http://127.0.0.1:$CdpPort/json") | Where-Object { $_.type -eq 'page' -and $_.url -like "*29430*" } | Select-Object -First 1
   if ($tgt) {
     $ws = New-Object System.Net.WebSockets.ClientWebSocket
-    $ws.ConnectAsync([Uri]$tgt.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait()
+    if (-not $ws.ConnectAsync([Uri]$tgt.webSocketDebuggerUrl, [Threading.CancellationToken]::None).Wait(3000)) { throw 'no answer' }   # never hang here
     $msg = [Text.Encoding]::UTF8.GetBytes('{"id":1,"method":"Runtime.evaluate","params":{"expression":"window.outerHeight - window.innerHeight","returnByValue":true}}')
-    $ws.SendAsync([ArraySegment[byte]]$msg, 'Text', $true, [Threading.CancellationToken]::None).Wait()
-    $buf = New-Object byte[] 4096; $r = $ws.ReceiveAsync([ArraySegment[byte]]$buf, [Threading.CancellationToken]::None); $r.Wait()
+    if (-not $ws.SendAsync([ArraySegment[byte]]$msg, 'Text', $true, [Threading.CancellationToken]::None).Wait(3000)) { throw 'no answer' }
+    $buf = New-Object byte[] 4096; $r = $ws.ReceiveAsync([ArraySegment[byte]]$buf, [Threading.CancellationToken]::None); if (-not $r.Wait(3000)) { throw 'no answer' }
     $resp = [Text.Encoding]::UTF8.GetString($buf, 0, $r.Result.Count) | ConvertFrom-Json
     $crop = [int]$resp.result.result.value
     $ws.Dispose()

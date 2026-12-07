@@ -46,6 +46,9 @@ const ICON = {
   decouple: '<path d="M4 12h6M14 12h6M10 8v8M14 8v8"/>',
   esp: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/>',
   gsafe: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M14 10h-3v5h3v-2h-1"/>',
+  gsafeon: '<mask id="gsfm"><rect width="24" height="24" fill="#fff"/><path d="M14.6 9.4h-4.1v6.2h4.1v-2.6h-1.6" stroke="#000" stroke-width="2.2" fill="none"/></mask><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z" fill="currentColor" mask="url(#gsfm)"/>',   // G-Safe on: solid shield, G cut out
+  gsafeoff: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M14.6 9.4h-4.1v6.2h4.1v-2.6h-1.6" stroke-width="2.8"/>',   // G-Safe off: outlined shield, bold G
+  proxoff: '<g opacity=".4"><path d="M3 18h18M6 18c0-6 3-10 6-10s6 4 6 10"/><path d="M12 8V4"/></g><path d="M4 4l16 16"/>',
   prox: '<path d="M3 18h18M6 18c0-6 3-10 6-10s6 4 6 10"/><path d="M12 8V4"/>',
   ping: '<circle cx="12" cy="12" r="2"/><path d="M7 7a7 7 0 000 10M17 7a7 7 0 010 10M4 4a11 11 0 000 16M20 4a11 11 0 010 16"/>',
   dooropen: '<path d="M4 21V3h10v18M14 5l6 2v14l-6-2"/>', doorclose: '<rect x="5" y="3" width="14" height="18" rx="1"/><circle cx="15" cy="12" r="1"/>',
@@ -118,7 +121,7 @@ const ALIAS_SRC = { gear: 'landing_gear_down', gearup: 'landing_gear', lights: '
   decouple: 'sc-maneuveringthruster', coupled: 'sc-maneuveringthruster', axis: 'icon_hullscraping_converging_beam', all: 'icon_hullscraping_converging_centre',
   m1: 'icon_mining_laserfocuser', m2: 'icon_mining_laserfocuser', m3: 'icon_mining_laserfocuser', mobi: 'list', stagger: 'icon_weapon_firemode_burst' };
 const OFF_SRC = { lightsoff: 'ship_headlight', poweroff: 'power_status', gunoff: 'guns', shieldoff: 'icon-shield', thrusteroff: 'sc-mainthruster', windoff: 'gi-air-zigzag',
-  gcompoff: 'gravity', vtoloff: 'VTOL', limiteroff: 'velocity_limiter' };
+  gcompoff: 'gravity', vtoloff: 'VTOL', limiteroff: 'velocity_limiter', espoff: 'ESP', staggeroff: 'icon_weapon_firemode_burst' };
 let ALIAS = {}, OFF = {};
 function resolveAliases() { ALIAS = {}; OFF = {}; for (const [k, v] of Object.entries(ALIAS_SRC)) ALIAS[k] = G(v); for (const [k, v] of Object.entries(OFF_SRC)) OFF[k] = G(v); }
 function art(n, extra = '') { const i = SVGI[n]; return i ? `<svg viewBox="${i.vb}" fill="currentColor" stroke="none"${extra}>${i.d}</svg>` : ''; }
@@ -144,7 +147,7 @@ const THEMES = {
   CRUS: { acc: '#5ab4ff', acc2: '#ffffff', line: '#132c45', dim: '#4a6c8c', glow: '90,180,255', name: 'CRUSADER' },      // sky blue
   CNOU: { acc: '#c8ff3f', acc2: '#ff9f2a', line: '#2c3a10', dim: '#6c7a3c', glow: '200,255,63', name: 'C.O.' },          // lime
   ESPR: { acc: '#ff5a5a', acc2: '#ffcf6a', line: '#3d1414', dim: '#7a4848', glow: '255,90,90', name: 'ESPERIA' },        // red
-  BANU: { acc: '#d38bff', acc2: '#6affd8', line: '#2e1a3d', dim: '#6e5480', glow: '211,139,255', name: 'BANU' },         // violet
+  BANU: { acc: '#ff6a3d', acc2: '#ffb04a', line: '#3d1a12', dim: '#7a4a3c', glow: '255,106,61', name: 'BANU' },         // orange-red + amber (Defender HUD)
   XIAN: { acc: '#9affff', acc2: '#c38bff', line: '#163a3a', dim: '#4e7a7a', glow: '154,255,255', name: "XI'AN" },        // pale cyan
   XNAA: { acc: '#9affff', acc2: '#c38bff', line: '#163a3a', dim: '#4e7a7a', glow: '154,255,255', name: "XI'AN" },
   KRIG: { acc: '#ff7a3f', acc2: '#ffe08a', line: '#3d2012', dim: '#7a5440', glow: '255,122,63', name: 'KRUGER' },

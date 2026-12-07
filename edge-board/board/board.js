@@ -15,10 +15,14 @@ function tickClock() {
   $('clock').firstChild.nodeValue = (h24 ? String(h).padStart(2, '0') : h) + ':' + String(d.getMinutes()).padStart(2, '0');
   $('secs').textContent = ':' + String(d.getSeconds()).padStart(2, '0');
   $('ampm').textContent = h24 ? '' : ampm;
-  $('dow').textContent = d.toLocaleDateString('en-US', { weekday: 'long' });
-  $('day').textContent = d.getDate();
-  $('mon').textContent = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  if (d.getDate() !== clockDay) {   // the date parts only change at midnight
+    clockDay = d.getDate();
+    $('dow').textContent = d.toLocaleDateString('en-US', { weekday: 'long' });
+    $('day').textContent = d.getDate();
+    $('mon').textContent = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }
 }
+let clockDay = -1;
 setInterval(tickClock, 1000); tickClock();
 
 // ---- size: the board is drawn for a screen 720 px tall (XENEON EDGE) and scaled to yours; game panels scale themselves
@@ -93,12 +97,15 @@ function update(d) {
     $('gpu-vram').textContent = (s.gpu.vram_used / 1024).toFixed(1) + ' / ' + Math.round(s.gpu.vram_total / 1024) + ' GB';
     $('gpu-pwr').textContent = fmt(s.gpu.power, ' W') + ' / ' + fmt(s.gpu.fan, '%');
     bar('gpu-bar', s.gpu.load, s.gpu.temp >= 83);
+  } else {   // reader closed / stopped sharing: don't leave the last reading up as if it were live
+    for (const k of ['gpu-temp', 'gpu-load', 'gpu-vram', 'gpu-pwr']) $(k).textContent = '--';
+    bar('gpu-bar', 0, false);
   }
   if (s.ram && s.ram.total) {
     $('ram-used').textContent = s.ram.used.toFixed(1) + ' / ' + Math.round(s.ram.total) + ' GB';
     $('ram-temp').textContent = s.ram.temp == null ? 'n/a' : fmt(s.ram.temp, '°C');
     bar('ram-bar', 100 * s.ram.used / s.ram.total, false);
-  }
+  } else { $('ram-used').textContent = '--'; $('ram-temp').textContent = '--'; bar('ram-bar', 0, false); }
   $('nvme-temp').textContent = s.nvme == null ? 'n/a' : fmt(s.nvme, '°C');
   const f = d.fps || {};   // FPS only while a game runs (PresentMon or HWiNFO)
   $('fps').classList.toggle('hidden', f.value == null || (CONF.widgets && CONF.widgets.fps === false));
@@ -155,6 +162,7 @@ async function openGame(id) {
   const f = $('game-frame'); if (f.dataset.game === id && f.getAttribute('src')) return;
   $('game-wait').classList.remove('hidden');
   await send('open_game', id);           // starts the game panel's own service if it isn't running
+  if (shown !== 'game:' + id) return;    // you pressed Leave while it was starting: don't load it hidden
   f.dataset.game = id; f.src = g.panel_url;
   document.querySelector('.gbtns').classList.toggle('top', g.type !== 'url');   // button/page panels: Dock + Leave top-right
   f.onload = () => $('game-wait').classList.add('hidden');
@@ -172,7 +180,7 @@ function drawGames() {
     box.dataset.key = list.map(g => g.id).join(); box.innerHTML = '';
     for (const g of list) {
       const c = document.createElement('div');
-      c.className = 'gcard'; c.setAttribute('role', 'button'); c.dataset.act = 'page'; c.dataset.arg = g.board ? 'board' : g.id; c.id = 'game-' + g.id;
+      c.className = 'gcard'; c.setAttribute('role', 'button'); c.dataset.act = 'page'; c.dataset.arg = g.board ? 'board' : g.id; c.id = 'gcard-' + g.id;
       c.innerHTML = '<button class="gcust" data-act="customize" data-arg="' + g.id + '"><span class="ico" data-ico="app"></span><em>Customize</em></button>' +
         '<div class="gicon">' + (g.board ? '<span class="ico" data-ico="home"></span>' : '') + '</div>' +
         '<div class="gtext"><h2></h2><div class="gst"><i></i><span></span></div><div class="gopen"></div></div>';
@@ -183,7 +191,7 @@ function drawGames() {
     drawIcons(box);
   }
   for (const g of list) {
-    const c = $('game-' + g.id);
+    const c = $('gcard-' + g.id);
     if (g.board) { c.querySelector('.gst').innerHTML = '<span>' + (CONF && CONF.mode === 'icue' ? 'Hide this and show your iCUE widgets' : 'Your normal board: clock, weather, PC stats, buttons') + '</span>';
       c.querySelector('h2').textContent = CONF && CONF.mode === 'icue' ? 'iCUE' : 'Edge Board'; continue; }
     if (g.icon && !c.dataset.icon) { c.dataset.icon = 1; c.querySelector('.gicon').style.backgroundImage = 'url(' + g.icon + ')'; }
@@ -211,7 +219,7 @@ function games(gs) {
 
 // ---- buttons (taps arrive as mouse events from the host window; a real mouse works the same)
 document.addEventListener('pointerdown', ev => {
-  const btn = ev.target.closest('button, [role=button]'); if (!btn) return;
+  const btn = ev.target.closest('button, [role=button]'); if (!btn || !btn.dataset.act) return;   // buttons with their own click handler (e.g. Back) skip this
   ev.stopPropagation();
   btn.classList.add('pressed'); setTimeout(() => btn.classList.remove('pressed'), 180);
   pending = { btn, id: ev.pointerId };
@@ -234,8 +242,9 @@ window.addEventListener('resize', () => { rescale(); confKey = ''; LAST && updat
 let first = true, gotoDone = -1;   // -1: take the current request count on the first poll without acting on old ones
 async function poll() {
   try {
-    const r = await fetch('/api/state?dpr=' + devicePixelRatio + '&page=' + encodeURIComponent(shown) + '&goto_done=' + gotoDone, { cache: 'no-store' });
+    const r = await fetch('/api/state?dpr=' + devicePixelRatio + '&page=' + encodeURIComponent(shown) + '&goto_done=' + gotoDone, { cache: 'no-store', headers: { 'x-eb': '1' }, signal: AbortSignal.timeout(4000) });
     const d = await r.json(); update(d);
+    if (d.goto && gotoDone > d.goto.n) gotoDone = d.goto.n;   // the service restarted (its counter began again at 0)
     if (gotoDone < 0) gotoDone = d.goto ? d.goto.n : 0;                                               // just loaded: never replay old requests
     else if (d.goto && d.goto.n > gotoDone) { gotoDone = d.goto.n; if (d.goto.page) goto(d.goto.page); }   // an iCUE widget asked for a page
   } catch { }
@@ -265,9 +274,12 @@ window.addEventListener('message', async e => {
 function sensorsToPanel(s) {
   const f = $('game-frame'); if (!f || !f.contentWindow || !f.getAttribute('src') || !s) return;
   const cw = s.cpu && s.cpu.power, gw = s.gpu && s.gpu.power;   // power draw: CPU package + graphics card, in W (null if unknown)
-  f.contentWindow.postMessage({ type: 'eb-sensors', cpu: s.cpu ? s.cpu.temp : null, gpu: s.gpu ? s.gpu.temp : null,
-    cpuW: cw ?? null, gpuW: gw ?? null, totalW: cw != null && gw != null ? cw + gw : null }, '*');
+  const msg = { type: 'eb-sensors', cpu: s.cpu ? s.cpu.temp : null, gpu: s.gpu ? s.gpu.temp : null,
+    cpuW: cw ?? null, gpuW: gw ?? null, totalW: cw != null && gw != null ? cw + gw : null };
+  const k = JSON.stringify(msg); if (k === sensorsSent && f === sensorsFrame) return;   // only when a value changed
+  sensorsSent = k; sensorsFrame = f; f.contentWindow.postMessage(msg, '*');
 }
+let sensorsSent = '', sensorsFrame = null;
 // a companion app docked across most of the Edge: the board is only a slim strip, so it shows a big Back button + the clock
 function appStrip(apps) {
   const e = Object.entries(apps || {}).find(([, a]) => a.docked), on = !!(e && (e[1].size === 'most' || innerWidth < 520));
@@ -277,7 +289,7 @@ function appStrip(apps) {
   if (!box) {
     box = document.createElement('div'); box.id = 'appstrip';
     box.innerHTML = '<div class="as-time"></div><div class="as-date"></div><button class="as-back"><span class="as-arrow">◀</span><span>Back</span><small></small></button>';
-    box.querySelector('.as-back').addEventListener('click', () => send('app', { id: box.dataset.id, do: 'undock' }));
+    box.querySelector('.as-back').addEventListener('click', () => { send('app', { id: box.dataset.id, do: 'undock' }); appStrip({}); });   // full board right away
     document.body.appendChild(box);
   }
   box.dataset.id = e[0]; box.querySelector('small').textContent = e[1].back === 'home' ? e[1].name + ' goes back to its own spot' : e[1].name + ' waits behind the board';

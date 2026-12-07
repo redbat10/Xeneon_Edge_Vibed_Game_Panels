@@ -164,8 +164,11 @@ class KeySender {
     });
     this.ps.stderr.on('data', d => log('keysender err:', String(d).trim()));
     this.ps.on('exit', c => { this.ready = false; log('Key sender exited', c); });
+    // could not start (antivirus, policy) or writing after it died: log it, never take the panel service down
+    this.ps.on('error', e => { this.ready = false; log('Key sender failed:', e.message); });
+    this.ps.stdin.on('error', e => { this.ready = false; log('Key sender pipe:', e.message); });
   }
-  send(cmd) { if (this.ps.exitCode === null) this.ps.stdin.write(cmd + '\n'); }
+  send(cmd) { if (this.ps.exitCode === null && !this.ps.killed) try { this.ps.stdin.write(cmd + '\n'); } catch (e) { this.log('Key sender write:', e.message); } }
   down(combo) { this.send(`D ${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`); }
   up(combo) { this.send(`U ${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`); }
   foreground() { return new Promise(r => { this.waiters.push(r); this.send('F'); setTimeout(() => r(''), 1500); }); }

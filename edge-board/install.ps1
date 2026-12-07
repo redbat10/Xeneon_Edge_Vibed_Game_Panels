@@ -34,6 +34,9 @@ param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Edge Board'),
       [switch]$Auto, [switch]$NoStartup, [switch]$NoLaunch, [ValidateSet('', 'board', 'icue', 'icuebuttons', 'tiles')][string]$Mode = '',
       [ValidateSet('', 'none', 'found', 'lhm', 'lhm-presentmon', 'hwinfo')][string]$Sensors = '', [switch]$DryRun)
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12   # older Windows PowerShell: GitHub needs TLS 1.2
+# any unexpected stop: say what happened and keep the window open (INSTALL.cmd would otherwise just close)
+trap { Write-Host ''; Write-Host "The installer stopped: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Nothing is half-removed: run INSTALL.cmd again after fixing that.'; if (-not $Auto) { Read-Host 'Press Enter to close' | Out-Null }; exit 1 }
 $src = Split-Path -Parent $MyInvocation.MyCommand.Path
 $version = '2.0.0'
 $appKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EdgeBoard'
@@ -62,7 +65,11 @@ function UrlLnk($path, $url) { Set-Content -Path $path -Value "[InternetShortcut
 # stop whichever Edge Board answers on 29450 (any folder): Discord home first, then that copy's own stop script
 function StopBoard {
   try { $h = Invoke-RestMethod 'http://127.0.0.1:29450/api/host' -TimeoutSec 2
-        if ($h.docked) { Invoke-RestMethod 'http://127.0.0.1:29450/api/act' -Method Post -Headers @{ 'x-eb' = '1' } -ContentType 'application/json' -Body '{"act":"discord"}' | Out-Null; Start-Sleep 2 } } catch {}
+        # Discord and a docked/tucked companion app back to the main screen, then wait (up to 15 s) until the board says nothing is docked
+        if ($h.docked -or $h.app -or $h.tuck) {
+          Invoke-RestMethod 'http://127.0.0.1:29450/api/act' -Method Post -Headers @{ 'x-eb' = '1' } -ContentType 'application/json' -Body '{"act":"all_home"}' | Out-Null
+          for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 500; $h = Invoke-RestMethod 'http://127.0.0.1:29450/api/host' -TimeoutSec 2; if (-not $h.docked -and -not $h.app -and -not $h.tuck) { break } } }
+        Start-Sleep 3 } catch {}   # the host's own move home takes a moment
   $dirs = @()
   try { foreach ($c in Get-NetTCPConnection -LocalPort 29450 -State Listen -ErrorAction Stop) {
           $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)").CommandLine
@@ -160,18 +167,22 @@ else {
     Write-Host "  $i"
   }
 }
-# marker: the uninstaller only deletes a folder that the installer made
-Set-Content (Join-Path $InstallDir 'installed-by-installer.txt') "Edge Board $version installed $(Get-Date -Format s). The uninstaller removes this folder."
+# files from a downloaded zip carry Windows' "came from the internet" mark: clear it, or start-board.vbs can ask at every log-in
+if (-not $same) { Get-ChildItem $InstallDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue }
+# marker: the uninstaller only deletes a folder that the installer made (never the unzipped download you ran this from)
+if (-not $same) { Set-Content (Join-Path $InstallDir 'installed-by-installer.txt') "Edge Board $version installed $(Get-Date -Format s). The uninstaller removes this folder." }
 
 Step '2b. Your choices'
 $cfgPath = Join-Path $InstallDir 'config.json'
-$cfg = if (Test-Path $cfgPath) { Get-Content $cfgPath -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+$cfg = [pscustomobject]@{}
+if (Test-Path $cfgPath) { try { $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json } catch { Write-Host '  your old config.json could not be read: starting from the defaults' -ForegroundColor Yellow } }
 function SetCfg($obj, $k, $v) { if ($obj.PSObject.Properties[$k]) { $obj.$k = $v } else { $obj | Add-Member -NotePropertyName $k -NotePropertyValue $v } }
 SetCfg $cfg 'mode' $(if ($Mode -eq 'board') { 'board' } else { 'icue' })
 if (-not $cfg.PSObject.Properties['sensors']) { SetCfg $cfg 'sensors' ([pscustomobject]@{ source = 'auto'; fps = 'auto'; lhm_url = 'http://127.0.0.1:8085/data.json'; presentmon = '' }) }
 $admin = @{}   # switches for the one admin step
 if ($wantLhm) {
-  if (-not $lhmExe) {
+  if (-not $lhmExe -and -not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host '  winget (App Installer) is not on this PC: install LibreHardwareMonitor yourself, then run this again' -ForegroundColor Yellow }
+  elseif (-not $lhmExe) {
     Write-Host '  Installing LibreHardwareMonitor (Windows will ask for admin)...'
     winget install --id LibreHardwareMonitor.LibreHardwareMonitor --exact --accept-package-agreements --accept-source-agreements --silent | Out-Host
     $lhmExe = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\LibreHardwareMonitor*\LibreHardwareMonitor.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
@@ -183,7 +194,9 @@ if ($wantLhm) {
     $as = $x.configuration.SelectSingleNode('appSettings'); if (-not $as) { $as = $x.configuration.AppendChild($x.CreateElement('appSettings')) }
     foreach ($kv in @(@('runWebServerMenuItem', 'true'), @('listenerIp', '127.0.0.1'), @('listenerPort', '8085'), @('startMinMenuItem', 'true'), @('minTrayMenuItem', 'true'), @('minCloseMenuItem', 'true'))) {
       $n = $as.SelectSingleNode("add[@key='$($kv[0])']"); if (-not $n) { $n = $as.AppendChild($x.CreateElement('add')); $n.SetAttribute('key', $kv[0]) }; $n.SetAttribute('value', $kv[1]) }
-    if (-not (Get-Process LibreHardwareMonitor -ErrorAction SilentlyContinue)) { $x.Save($lc); Write-Host "  LibreHardwareMonitor settings: web page on 127.0.0.1:8085" }
+    if (-not (Get-Process LibreHardwareMonitor -ErrorAction SilentlyContinue)) {
+      try { $x.Save($lc); Write-Host "  LibreHardwareMonitor settings: web page on 127.0.0.1:8085" }
+      catch { Write-Host "  could not save LibreHardwareMonitor's settings ($($_.Exception.Message)): turn on Options > Remote Web Server > Run yourself" -ForegroundColor Yellow } }
     else { Write-Host '  LibreHardwareMonitor is running: turn on Options > Remote Web Server > Run yourself (settings are only read at its start)' -ForegroundColor Yellow }
     $admin.FirewallLhm = $true; $admin.LhmExe = $lhmExe; $admin.StartNow = $true
     if (Ask '  Start LibreHardwareMonitor when you log in? (a scheduled task, because it needs admin)') { $admin.LhmAtLogin = $true }
@@ -194,11 +207,13 @@ if ($wantPM) {
   $pm = Join-Path $InstallDir 'tools\PresentMon.exe'
   if (-not (Test-Path $pm) -or (Get-FileHash $pm -Algorithm SHA256).Hash -ne $pmSha) {
     Write-Host "  Downloading PresentMon from $pmUrl"
-    $tmp = "$pm.download"; Invoke-WebRequest -Uri $pmUrl -OutFile $tmp -UseBasicParsing
+    $tmp = "$pm.download"; try { Invoke-WebRequest -Uri $pmUrl -OutFile $tmp -UseBasicParsing } catch { Write-Host "  PresentMon download failed ($($_.Exception.Message)): skipped, FPS can be set up later" -ForegroundColor Yellow }
+    if (Test-Path $tmp) {
     $h = (Get-FileHash $tmp -Algorithm SHA256).Hash; $sig = Get-AuthenticodeSignature $tmp
     if ($h -ne $pmSha) { Remove-Item $tmp; Write-Host "  PresentMon checksum does not match Intel's ($h): NOT installed" -ForegroundColor Red }
     elseif ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Intel') { Remove-Item $tmp; Write-Host "  PresentMon is not signed by Intel ($($sig.Status)): NOT installed" -ForegroundColor Red }
     else { Move-Item $tmp $pm -Force; Write-Host '  PresentMon checked (Intel signature + checksum) and saved' }
+    }
   }
   if (Test-Path $pm) {
     $cfg.sensors.presentmon = $pm; $cfg.sensors.fps = 'auto'
@@ -207,7 +222,8 @@ if ($wantPM) {
   }
 }
 if ($wantHw) {
-  if (-not $hwExe) {
+  if (-not $hwExe -and -not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host '  winget (App Installer) is not on this PC: install HWiNFO yourself, then run this again' -ForegroundColor Yellow }
+  elseif (-not $hwExe) {
     Write-Host '  Installing HWiNFO (Windows will ask for admin)...'
     winget install --id REALiX.HWiNFO --exact --accept-package-agreements --accept-source-agreements --silent | Out-Host
     $hwExe = @("$env:ProgramFiles\HWiNFO64\HWiNFO64.EXE", "${env:ProgramFiles(x86)}\HWiNFO64\HWiNFO64.EXE") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -219,7 +235,8 @@ if ($wantHw) {
     $cfg.sensors.source = 'hwinfo'; $cfg.sensors.fps = 'hwinfo'
   } else { Write-Host '  HWiNFO not found after install: skipped' -ForegroundColor Yellow }
 }
-$cfg | ConvertTo-Json -Depth 8 | Set-Content $cfgPath -Encoding UTF8
+# UTF-8 without a BOM (Windows PowerShell's -Encoding UTF8 adds one)
+[IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding $false))
 Write-Host "  settings: mode $($cfg.mode), temperatures from $($cfg.sensors.source), FPS from $($cfg.sensors.fps)"
 if ($admin.Count) {
   Write-Host '  One admin prompt for the steps above (tools\sensors-setup.ps1)...'

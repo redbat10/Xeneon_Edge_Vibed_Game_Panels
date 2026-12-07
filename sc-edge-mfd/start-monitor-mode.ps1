@@ -4,6 +4,9 @@
 param([int]$DiscordWidth = 960, [switch]$PlaceDiscord, [string]$Url = 'http://127.0.0.1:29430/')
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# real pixels on every screen whatever its Windows scaling (a 150 % Edge must still be found as 2560x720)
+Add-Type -Name Dpi -Namespace SMM -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v);'
+try { [SMM.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;

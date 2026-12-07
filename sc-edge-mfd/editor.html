@@ -306,7 +306,7 @@ function buttonFields(root, b) {
 }
 function pickAction(b, a) {
   const keepXY = { x: b.x, y: b.y, w: b.w, h: b.h, style: b.style };
-  for (const k of ['a', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm']) delete b[k];
+  for (const k of ['a', 'a2', 'app', 'appLabel', 'appIcon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm']) delete b[k];   // nothing from the old action survives
   if (a) { b.a = a; const d = META.catalog[a];
     if (d) { Object.assign(b, clone(d)); } else { const x = ACT[a]; if (x && x.label && (!b.label || b.label === 'New button')) b.label = x.label.slice(0, 40); } }
   Object.assign(b, Object.fromEntries(Object.entries(keepXY).filter(([, v]) => v !== undefined)));

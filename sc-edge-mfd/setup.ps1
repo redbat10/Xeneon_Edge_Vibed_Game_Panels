@@ -34,7 +34,7 @@ else {
   $ok = (& $node -e "process.stdout.write(String(require('./scdir').ok(process.argv[1])))" $sc) -eq 'true'
   if ($ok) { & $node -e "require('./scdir').saveSetting('scDir', process.argv[1])" $sc; Write-Host "  Saved: $sc" } else { Write-Host '  Still not found; the panel will keep looking each time it starts.' -ForegroundColor Yellow }
 }
-$channels = @(); if ($ok) { $channels = @('LIVE', 'PTU', 'EPTU', 'TECH-PREVIEW') | Where-Object { Test-Path (Join-Path $sc "$_\Bin64\StarCitizen.exe") } }
+$channels = @(); if ($ok) { $channels = @(@('LIVE', 'PTU', 'EPTU', 'TECH-PREVIEW') | Where-Object { Test-Path (Join-Path $sc "$_\Bin64\StarCitizen.exe") }) }   # @(): one match must stay a list, not the text "LIVE"
 if ($channels) { Write-Host "  Game versions: $($channels -join ', ')" }
 
 Step '3. XENEON EDGE'

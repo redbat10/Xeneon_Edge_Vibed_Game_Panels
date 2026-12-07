@@ -27,6 +27,8 @@ $who = if ($TaskUser) { $TaskUser } else { "$env:USERDOMAIN\$env:USERNAME" }
 if ($RemoveTasks) {
   foreach ($n in 'Edge Board - LibreHardwareMonitor', 'Edge Board - HWiNFO') {
     try { if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $n -Confirm:$false; Ok "removed task $n" } } catch { Bad "remove task ${n}: $($_.Exception.Message)" } }
+  $pf = Join-Path $env:ProgramFiles 'Edge Board'
+  if (Test-Path $pf) { try { Remove-Item $pf -Recurse -Force; Ok "removed $pf" } catch { Bad "remove ${pf}: $($_.Exception.Message)" } }
 }
 if ($FirewallLhm) {
   try { if (-not (Get-NetFirewallRule -DisplayName 'Block LHM web page from network' -ErrorAction SilentlyContinue)) {
@@ -34,7 +36,14 @@ if ($FirewallLhm) {
         Ok 'firewall rule: LibreHardwareMonitor page blocked from the network' } catch { Bad "firewall rule: $($_.Exception.Message)" }
 }
 if ($LhmExe -and $LhmAtLogin) {
-  try { $a = New-ScheduledTaskAction -Execute $LhmExe -WorkingDirectory (Split-Path $LhmExe)
+  try { # the task runs it as admin, so it must run from a folder only admins can change (Program Files), not your user folder:
+        # otherwise any program could swap the exe and get admin at your next log-in. A copy of LHM (and its settings) goes there.
+        $lhmSafe = Join-Path $env:ProgramFiles 'Edge Board\LibreHardwareMonitor'
+        New-Item -ItemType Directory -Force $lhmSafe | Out-Null
+        Copy-Item (Join-Path (Split-Path $LhmExe) '*') $lhmSafe -Recurse -Force
+        $LhmExe = Join-Path $lhmSafe (Split-Path $LhmExe -Leaf)
+        Ok "LibreHardwareMonitor copied to $lhmSafe (the log-in task starts this copy)"
+        $a = New-ScheduledTaskAction -Execute $LhmExe -WorkingDirectory (Split-Path $LhmExe)
         $t = New-ScheduledTaskTrigger -AtLogOn -User $who
         $p = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Highest
         $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
@@ -63,11 +72,14 @@ if ($HwInfoExe) {
         Ok 'HWiNFO set to: sensors only, Shared Memory Support on, minimized' } catch { Bad "HWiNFO settings: $($_.Exception.Message)" }
   if ($HwInfoAtLogin -and $RestartScript) {
     try { $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-          $a = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RestartScript`" -Exe `"$HwInfoExe`""
+          # the task runs as admin, so its script must sit where only admins can change it (Program Files), not in your user folder
+          $pf = Join-Path $env:ProgramFiles 'Edge Board'; New-Item -ItemType Directory -Force $pf | Out-Null
+          $safe = Join-Path $pf 'restart-hwinfo.ps1'; Copy-Item $RestartScript $safe -Force
+          $a = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$safe`" -Exe `"$HwInfoExe`""
           $t1 = New-ScheduledTaskTrigger -AtLogOn -User $who
           $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(11) -RepetitionInterval (New-TimeSpan -Hours 11)
           $p = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Highest
-          $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+          $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 2)   # catch up a run missed while asleep
           Register-ScheduledTask -TaskName 'Edge Board - HWiNFO' -Action $a -Trigger @($t1, $t2) -Principal $p -Settings $s -Force `
             -Description 'Starts HWiNFO at log-in and restarts it every 11 hours so its free sensor sharing never times out (set up by the Edge Board installer).' | Out-Null
           Ok 'HWiNFO starts at log-in and restarts every 11 hours' } catch { Bad "HWiNFO task: $($_.Exception.Message)" }

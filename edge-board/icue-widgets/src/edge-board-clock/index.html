@@ -179,9 +179,13 @@ function readSensors() {   // without iCUE, ask() answers null: labels and layou
 var FP = null;
 function fpsUp() { FP = window.plugins && window.plugins.Fpsdataprovider; if (!FP) return;
   FP.asyncResponse.connect(function (id, v) { var cb = waiting[id]; if (cb) { delete waiting[id]; cb(v); } }); readFps(); }
+// one question at a time; no answer in 3 s (no game running) = hide the FPS and forget the question
+var fpsAsk = null;
 function readFps() { if (!FP || !$('fps')) return; if (!g('showFps', true)) { $('fps').classList.add('hidden'); return; }
-  var id = reqN++; waiting[id] = function (v) { var n = num(v); $('fps').classList.toggle('hidden', !(n > 0)); if (n > 0) $('fpsv').textContent = Math.round(n); };
-  try { FP.getCurrentFps(id); } catch (e) { delete waiting[id]; } }
+  if (fpsAsk !== null) return;
+  var id = fpsAsk = reqN++, t = setTimeout(function () { if (waiting[id]) { delete waiting[id]; $('fps').classList.add('hidden'); } if (fpsAsk === id) fpsAsk = null; }, 3000);
+  waiting[id] = function (v) { clearTimeout(t); if (fpsAsk === id) fpsAsk = null; var n = num(v); $('fps').classList.toggle('hidden', !(n > 0)); if (n > 0) $('fpsv').textContent = Math.round(n); };
+  try { FP.getCurrentFps(id); } catch (e) { clearTimeout(t); delete waiting[id]; fpsAsk = null; } }
 function apply() { look(); fit(); drawIcons(); tickClock(); if (typeof weather === 'function') weather(false); if (typeof buildButtons === 'function') buildButtons(); readSensors(); readFps(); }
 icueEvents = { onICUEInitialized: apply, onDataUpdated: apply };
 pluginSensorsdataproviderEvents = { onInitialized: sensorsUp };

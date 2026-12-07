@@ -4,6 +4,9 @@
 # No network, no files written except the icon PNGs the server asks for (in cache\).
 # Game keys: pressed ONLY when that game's own window is in front, so they can never land in Discord, a browser or chat.
 $ErrorActionPreference = 'Stop'
+# talk UTF-8 with Node both ways (Windows PowerShell 5.1 would use the old OEM code page and mangle names like José or Müller)
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::InputEncoding = $utf8; [Console]::OutputEncoding = $utf8
 Add-Type -Name Dpi -Namespace EBH -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v);'
 try { [EBH.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}   # real pixels for the screen list
 Add-Type -AssemblyName System.Windows.Forms
@@ -94,7 +97,7 @@ public static class EB {
     EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr dc, ref RECT r, IntPtr p) => {
       var i = new MIX(); i.cb = Marshal.SizeOf(typeof(MIX)); GetMonitorInfoX(m, ref i);
       int w = i.mon.R - i.mon.L, h = i.mon.B - i.mon.T;
-      if (string.IsNullOrEmpty(dev) ? w * 9 == h * 32 : i.dev == dev) edge = m; return true; }, IntPtr.Zero);
+      if (string.IsNullOrEmpty(dev) ? (w == 2560 && h == 720) : i.dev == dev) edge = m; return true; }, IntPtr.Zero);   // no name yet: only the Edge's own size (a 32:9 main monitor must never be dimmed)
     if (edge == IntPtr.Zero) return "{\"ok\":false,\"why\":\"board screen not found\"}";
     uint n; GetNumberOfPhysicalMonitorsFromHMONITOR(edge, out n); var a = new PM[n];
     if (n == 0 || !GetPhysicalMonitorsFromHMONITOR(edge, n, a)) return "{\"ok\":false,\"why\":\"no DDC/CI\"}";

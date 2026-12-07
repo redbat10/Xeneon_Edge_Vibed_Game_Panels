@@ -15,7 +15,7 @@ function manifest(port) {
     id: 'com.scedgemfd.panel',
     name: 'SC Edge MFD',
     description: 'Star Citizen touch MFD. Unofficial fan project, not affiliated with Cloud Imperium Games. Needs the SC Edge MFD service running on this PC.',
-    version: '1.0.' + Math.floor(Date.now() / 60000) % 100000,
+    version: (() => { const m = Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000); return '1.' + Math.floor(m / 1440) + '.' + (m % 1440); })(),   // always rising
     preview_icon: 'resources/icon.svg',
     min_framework_version: '1.0.0',
     min_app_version: '5.47',

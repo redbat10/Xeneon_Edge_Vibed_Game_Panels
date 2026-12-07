@@ -97,6 +97,11 @@
   .hinfo { flex: 1; min-width: 250px; display: flex; flex-direction: column; gap: 2px; justify-content: flex-start; padding-top: 6px; }
   .btn.lit { border-color: var(--ok); box-shadow: inset 0 0 22px rgba(75,227,138,.22), 0 0 10px rgba(75,227,138,.35); }
   .btn.lit svg { color: var(--ok); }
+  /* "lit in the ship's colour" option: on-buttons glow in the ship's second (highlight) colour instead of green */
+  body.litacc .btn.lit { border-color: var(--acc2); box-shadow: inset 0 0 22px color-mix(in srgb, var(--acc2) 24%, transparent), 0 0 10px color-mix(in srgb, var(--acc2) 40%, transparent); }
+  body.litacc .btn.lit svg { color: var(--acc2); }
+  body.litacc .btn.tg.known:not(.lit) { border-color: color-mix(in srgb, var(--acc) 70%, transparent); }
+  body.litacc .btn.row.lit .sw { border-color: var(--acc2); } body.litacc .btn.row.lit .sw::after { background: var(--acc2); box-shadow: 0 0 6px var(--acc2); }
   .btn.down { transform: scale(.95); border-color: var(--acc); background: #12303f; }
   .btn.okflash { animation: ok .45s; } .btn.errflash { animation: err .6s; }
   @keyframes ok { from { box-shadow: 0 0 0 2px var(--acc), var(--glow); } }
@@ -207,18 +212,20 @@ const pct = (v, max = 1) => Math.max(0, Math.min(100, (Number(v) || 0) / (max ||
 
 function toast(msg, info) { const t = $('toast'); t.textContent = msg; t.className = 'show' + (info ? ' info' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', 2600); }
 
+let layoutLoading = false;
 async function loadLayout() {
-  let j; try { j = await (await fetch('/api/layout')).json(); } catch { return; }
+  let j; try { const r = await fetch('/api/layout'); if (!r.ok) return false; j = await r.json(); } catch { return false; }
   LAYOUT = j.pages || []; GRIDC = j.grid || GRIDC; AUTO = j.auto || {}; SIDE = j.side || {}; HEADER = j.header || {}; OPT = j.options || {};
   document.body.classList.toggle('nokeys', !opt('keyLabels'));
   applyCustomThemes(j.themes || {}); applyDisplay(j.display || {});
   renderRail(); renderPage();
+  return true;
 }
 
 function renderRail() {
   $('rail').innerHTML = LAYOUT.filter(p => !p.hidden).map(p => `<div class="tab${p.id === page ? ' on' : ''}" data-p="${esc(p.id)}">${icon(p.icon)}<span>${esc(p.label)}</span></div>`).join('')
     + `<div id="setup">SET UP KEYS</div>`;
-  $('rail').querySelectorAll('.tab').forEach(t => t.addEventListener('pointerdown', () => { page = t.dataset.p; openFolder = null; manualUntil = Date.now() + 45000; renderRail(); renderPage(); }));
+  $('rail').querySelectorAll('.tab').forEach(t => t.addEventListener('pointerdown', () => { page = t.dataset.p; openFolder = null; mineView = null; manualUntil = Date.now() + 45000; renderRail(); renderPage(); }));
   $('setup').addEventListener('pointerdown', openSetup);
   const none = allButtons().filter(b => b.a && b.route === 'none').length;
   $('setup').classList.toggle('need', none > 0);
@@ -272,9 +279,9 @@ function renderFolder(p, t, i) {
   $('pageName').textContent = p.label + ' › ' + t.label;
   curTiles = pageTiles(p);
   const n = (t.items || []).length + 1, cols = n <= 16 ? 8 : n <= 30 ? 10 : 12;
-  $('groups').innerHTML = `<div class="btns folderpage" style="--cols:${cols}">
+  setGroups(`<div class="btns folderpage" style="--cols:${cols}">
     <div class="btn back" data-back="1"><i class="ico">${icon('prev')}</i><span class="lbl">Back</span></div>
-    ${(t.items || []).map((b, j) => btnHtml(b, i + ':' + j)).join('')}</div>`;
+    ${(t.items || []).map((b, j) => btnHtml(b, i + ':' + j)).join('')}</div>`);
   wireAll(p); updateLit();
 }
 function curPage() { return LAYOUT.find(x => x.id === page && !x.hidden) || LAYOUT.find(x => !x.hidden); }
@@ -287,14 +294,14 @@ function renderPage() {
   }
   openFolder = null;
   if (p.kind === 'ship') { renderShip(p); return; }
-  $('groups').innerHTML = gridHtml(p.tiles); wireAll(p); updateLit();
+  setGroups(gridHtml(p.tiles)); wireAll(p); updateLit();
 }
 function renderShip(p) {
   const views = [['config', 'CONFIG'], ['status', 'STATUS'], ['diag', 'DIAGNOSTICS'], ['power', 'POWER']];
   let h = `<div class="subtabs">${views.map(([v, l]) => `<div class="subtab${v === shipView ? ' on' : ''}" data-v="${v}">${l}</div>`).join('')}</div>`;
   if (shipView === 'status') { curTiles = []; h += `<div id="holo" class="holo"></div>`; }
   else h += gridHtml(pageTiles(p));
-  $('groups').innerHTML = h;
+  setGroups(h);
   wireAll(p); updateLit(); renderShipLive();
 }
 // live parts of the SHIP page that change every frame
@@ -321,20 +328,20 @@ function renderShipLive() {
     $('holo').querySelectorAll('[data-flab]').forEach(el => { const x = face[el.dataset.flab];
       el.querySelector('b').textContent = x === null || !(sh && sh.faces && sh.faces.length) ? '' : ' ' + fmt(pct(x)) + '%';
       el.style.color = x === null ? '' : x > .6 ? 'var(--acc)' : x > .3 ? 'var(--warn)' : 'var(--bad)'; });
-    $('hinfo').innerHTML = `<div class="big">${niceShip(v)}</div><div class="small">${[(THEMES[themeKey] || {}).name || '', SHIPS[id] && SHIPS[id].name && SHIPS[id].name !== niceShip(v) ? SHIPS[id].name : ''].filter(Boolean).join(' · ')}</div>
+    setHtml($('hinfo'), `<div class="big">${niceShip(v)}</div><div class="small">${[(THEMES[themeKey] || {}).name || '', SHIPS[id] && SHIPS[id].name && SHIPS[id].name !== niceShip(v) ? SHIPS[id].name : ''].filter(Boolean).join(' · ')}</div>
         ${v.health !== undefined ? bar('HULL', v.health, 1) : `<div class="small">Hull: not sent by this game version</div>`}
         ${sh ? bar('SHIELDS', sh.level, 1) + ['FRONT', 'BACK', 'LEFT', 'RIGHT', 'TOP', 'BOTTOM'].filter(k => face[k] !== null && sh.faces && sh.faces.length).map(k => bar(k, face[k], 1, '', undefined, 'g-common-icon-shield')).join('') : `<div class="small">Shields: not sent by this game version</div>`}
         ${bar('H₂ FUEL', ins.hydrogen_fuel, 1)}${bar('QT FUEL', ins.quantum_fuel, 1)}
         ${qt && /ALIGNING|TRAVELING/.test(qt.state || '') ? `<div class="row"><span class="k">QUANTUM</span><span class="v">${(qt.destination && qt.destination.display_name) || ''} ${qt.eta_seconds !== undefined ? '· ' + fmt(qt.eta_seconds) + ' s' : ''}</span></div>` : ''}
         ${!(id && SHIPS[id]) ? `<div class="small">No picture for ${id || 'this ship'} yet</div>` : ''}
-        <div class="small" style="margin-top:auto;opacity:.6">Ship views: FleetYards.net · images © CIG</div>`;
+        <div class="small" style="margin-top:auto;opacity:.6">Ship views: FleetYards.net · images © CIG</div>`);
   }
   if (shipView === 'diag' && $('diagLive')) {
     const ann = (v && v.annunciators) || {}, keys = ['pwr', 'thr', 'shld', 'wpn', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'];
     const ws = (S.weapons && S.weapons.weapons) || [];
-    $('diagLive').innerHTML = `<div class="ctitle">WARNINGS</div><div class="ann">${keys.map(k => `<div class="${E(ann[k], 'ANNUNCIATOR_STATE_')}">${k.toUpperCase()}</div>`).join('')}</div>
+    setHtml($('diagLive'), `<div class="ctitle">WARNINGS</div><div class="ann">${keys.map(k => `<div class="${E(ann[k], 'ANNUNCIATOR_STATE_')}">${k.toUpperCase()}</div>`).join('')}</div>
       <div class="ctitle" style="margin-top:8px">WEAPONS</div>${ws.length ? ws.map(w => { const c = !w.is_powered ? 'var(--dim)' : w.ready_to_fire ? 'var(--ok)' : 'var(--warn)';
-        return `<div class="row" style="margin:2px 0"><i style="width:9px;height:9px;border-radius:50%;background:${c};flex:none"></i><span class="ellip" style="font-size:12px">${niceItem(w.name)}</span></div>`; }).join('') : '<div class="small">—</div>'}`;
+        return `<div class="row" style="margin:2px 0"><i style="width:9px;height:9px;border-radius:50%;background:${c};flex:none"></i><span class="ellip" style="font-size:12px">${niceItem(w.name)}</span></div>`; }).join('') : '<div class="small">—</div>'}`);
   }
 }
 // ---- ship pictures (icons/ships, from FleetYards.net) ----
@@ -416,19 +423,28 @@ function toggleAction(b, el) {
   const act = known ? (f[b.lit] ? b.a2 : b.a) : (GUESS[b.a] === b.a ? b.a2 : b.a);
   el.dataset.last = act; GUESS[b.a] = act; return act;
 }
+// buttons held right now: a redraw under your finger (auto page switch, ship colours, layout reload) or leaving the window
+// would lose their lift, so the hold is released first and pending "hold to confirm" timers are dropped
+const PRESSED = new Set();
+function releaseHeld() { for (const cancel of [...PRESSED]) cancel(); PRESSED.clear(); }
+function setGroups(html) { releaseHeld(); $('groups').innerHTML = html; }
+addEventListener('blur', releaseHeld);
 function wire(el, b) {
   b = eff(b);
   if (b.app) return wireApp(el, b);
   if (!b.a) return;                                  // status-only tile
   let timer = null, down = false;
+  const cancel = () => { PRESSED.delete(cancel); if (!down) return; down = false; el.classList.remove('down');
+    if (timer) { clearTimeout(timer); timer = null; } if (b.hold && b.route !== 'none') send(b.a, 'up'); };
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('pointerdown', async e => {
-    e.preventDefault(); down = true; el.classList.add('down');
+    e.preventDefault(); down = true; el.classList.add('down'); PRESSED.add(cancel);
     if (b.route === 'none') { toast('No key for ' + b.label + ' yet: tap SET UP KEYS (game closed)'); return; }
     if (b.hold) { const r = await send(b.a, 'down'); if (!r.ok) flash(el, r); return; }
     if (b.confirm) { el.classList.add('confirming'); timer = setTimeout(async () => { timer = null; el.classList.remove('confirming'); flash(el, await send(b.a, 'tap')); }, 600); }
   });
   const end = async () => {
+    PRESSED.delete(cancel);
     if (!down) return; down = false; el.classList.remove('down');
     if (b.route === 'none') return;
     if (b.hold) { flash(el, await send(b.a, 'up')); return; }
@@ -464,7 +480,7 @@ function paintApps() {
   });
 }
 window.addEventListener('message', e => {
-  if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
+  if (e.source !== window.parent || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(e.origin) || !e.data || typeof e.data !== 'object') return;   // only the Edge Board on this PC
   if (e.data.type === 'eb-apps') { const k = Object.keys(APPS || {}).join(); APPS = e.data.apps || {}; if (Object.keys(APPS).join() !== k) renderPage(); paintApps(); }   // swap tiles follow which apps are on
   if (e.data.type === 'eb-sensors') { PCT = e.data; paintTemps(); }
   if (e.data.type === 'eb-app-result' && e.data.result && !e.data.result.ok) { const a = APPS && APPS[e.data.id]; toast((a ? a.name : e.data.id) + ': ' + (e.data.result.why === 'not found' ? 'not found on this PC' : e.data.result.why || 'failed'), true); }
@@ -525,6 +541,7 @@ function updateLit() {
     if (b.avail) el.classList.toggle('na', f[b.avail] === false);
     if (!b.on) return;
     const k = b.lit === 'helmet' ? !!(S.log && S.log.helmet) : b.lit === 'doorsOpen' ? f.doorsKnown : b.lit === 'locked' ? f.lockKnown : known;
+    el.classList.toggle('known', k);   // state known: off shows in the ship colour, on in the highlight colour
     // no data: neutral look; two-action toggles show what you last pressed, with a "?" (a guess: the game didn't say)
     const g = !k && b.a2 && GUESS[b.a] ? (GUESS[b.a] === b.a ? b.on : b.off) : null;
     const look = k ? (on ? b.on : b.off) : g ? [g[0] + '?', g[1]] : [b.label, b.icon];
@@ -539,11 +556,16 @@ function updateLit() {
 // ---------------- mining: ores here + RS table (data: Star Citizen Wiki game-data dump, fetched with Update) ----------------
 var MINE = null, mineView = null, mineBusy = '';
 const MINE_KEY = 'mfd.minePlace';
-async function loadMine() { try { MINE = await (await fetch('/api/mining', { cache: 'no-store' })).json(); } catch { MINE = null; } if (mineView) renderPage(); }
+async function loadMine() {
+  try { MINE = await (await fetch('/api/mining', { cache: 'no-store' })).json(); } catch { MINE = null; }
+  if (MINE && MINE.locations) { MINE.locations.forEach(l => l.lc = (l.names || []).map(n => String(n).toLowerCase())); MINE.oreMap = new Map((MINE.ores || []).map(o => [o.name, o])); }
+  mineMemo = ''; if (mineView) renderPage();
+}
+var mineMemo = '', mineMemoKey = '';
 async function updateMine() {
   if (mineBusy) return; mineBusy = 'Downloading mining data…'; renderSide(); if (mineView) renderPage();
   let r; try { r = await (await fetch('/api/mining/update', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{}' })).json(); } catch (e) { r = { ok: false, message: String(e) }; }
-  mineBusy = ''; toast(r.ok ? 'Mining data: game ' + r.version + ' (' + r.ores + ' ores, ' + r.locations + ' places)' : 'Mining data update failed: ' + r.message, !r.ok);
+  mineBusy = ''; toast(r.ok ? 'Mining data: game ' + r.version + ' (' + r.ores + ' ores, ' + r.locations + ' places)' : 'Mining data update failed: ' + r.message, r.ok);   // info colour for success, warning colour for a failure
   await loadMine(); renderSide();
 }
 function mineWanted(ast) {
@@ -553,14 +575,20 @@ function mineWanted(ast) {
 // where you are: the game's location (deepest match first), else the place you picked
 function minePlace(loc) {
   if (!MINE || !MINE.locations) return null;
-  for (const n of (loc || []).slice().reverse()) { const m = MINE.locations.find(l => l.names.some(x => x.toLowerCase() === String(n).toLowerCase()));
+  for (const n of (loc || []).slice().reverse()) { const q = String(n).toLowerCase(), m = MINE.locations.find(l => (l.lc || []).includes(q));
     if (m) return { p: m, auto: true }; }
   const id = localStorage.getItem(MINE_KEY); const m = id && MINE.locations.find(l => l.id === id);
   return m ? { p: m, auto: false } : null;
 }
-const oreInfo = n => MINE && MINE.ores.find(o => o.name === n) || {};
-const tierCls = t => t ? 't-' + t[0] : 't-C';
+const oreInfo = n => MINE && MINE.oreMap && MINE.oreMap.get(n) || {};
+const tierCls = t => /^[LERUC]/.test(t || '') ? 't-' + t[0] : 't-C';
+// the card is rebuilt only when what it shows can change (place, pick, data, busy), not on every telemetry message
 function mineCard(loc) {
+  const key = [(loc || []).join('/'), localStorage.getItem(MINE_KEY), MINE && MINE.fetched, !!(MINE && MINE.missing), mineBusy].join('|');
+  if (key === mineMemoKey && mineMemo) return mineMemo;
+  mineMemoKey = key; return (mineMemo = mineCardHtml(loc));
+}
+function mineCardHtml(loc) {
   if (mineBusy) return `<div class="card mine"><h4>MINING</h4><div class="small">${mineBusy}</div></div>`;
   if (!MINE || MINE.missing) return `<div class="card mine"><h4>MINING</h4><div class="small">No mining data on this PC yet. It comes from the Star Citizen Wiki (game files, updated each patch).</div>
     <div class="mbtns"><div class="mb" data-mine="update">GET MINING DATA</div></div></div>`;
@@ -569,8 +597,8 @@ function mineCard(loc) {
   let body = '';
   if (pl) {
     const ship = (pl.p.ship || []).slice(0, 7);
-    body = ship.map(x => { const o = oreInfo(x.ore); return `<div class="row"><b class="${tierCls(o.tier)}">${esc(x.ore)}</b><span class="rs">${o.sig || ''} · ${x.pct}%</span></div>`; }).join('');
-    const sub = (k, t) => pl.p[k] ? `<div class="small" style="margin-top:3px">${t}: ${pl.p[k].map(x => esc(x.ore) + ' ' + x.pct + '%').join(', ')}</div>` : '';
+    body = ship.map(x => { const o = oreInfo(x.ore); return `<div class="row"><b class="${tierCls(o.tier)}">${esc(x.ore)}</b><span class="rs">${Number(o.sig) || ''} · ${Number(x.pct) || 0}%</span></div>`; }).join('');
+    const sub = (k, t) => pl.p[k] ? `<div class="small" style="margin-top:3px">${t}: ${pl.p[k].map(x => esc(x.ore) + ' ' + (Number(x.pct) || 0) + '%').join(', ')}</div>` : '';
     body += sub('roc', 'ROC 4000') + sub('fps', 'HAND 3000');
     if (!ship.length && !pl.p.roc && !pl.p.fps) body = '<div class="small">No mineables listed here.</div>';
   } else body = '<div class="small">Tap PICK PLACE to see the ores where you are. Once the game sends your location (5.0), this fills in by itself.</div>';
@@ -587,7 +615,7 @@ function renderMineView() {
   if (mineView === 'rs') {
     $('pageName').textContent = 'MINING › RS TABLE';
     const N = [1, 2, 3, 4, 5, 6];
-    const rows = list => list.map(o => `<tr class="${here.has(o.name) ? 'here' : ''}"><td class="${tierCls(o.tier)}">${esc(o.name)}</td>${N.map(n => `<td>${o.sig * n}</td>`).join('')}</tr>`).join('');
+    const rows = list => list.map(o => `<tr class="${here.has(o.name) ? 'here' : ''}"><td class="${tierCls(o.tier)}">${esc(o.name)}</td>${N.map(n => `<td>${(Number(o.sig) || 0) * n}</td>`).join('')}</tr>`).join('');
     const ship = MINE && MINE.ores ? MINE.ores.filter(o => o.kind === 'ship') : [];
     const half = Math.ceil(ship.length / 2), th = `<tr><th>ORE</th>${N.map(n => `<th>×${n}</th>`).join('')}</tr>`;
     const grp = k => MINE && MINE.ores ? MINE.ores.filter(o => o.kind === k) : [];
@@ -605,7 +633,7 @@ function renderMineView() {
       .map(l => `<div class="lb ${l.id === cur ? 'on' : ''}" data-mine="place" data-id="${esc(l.id)}">${esc(l.label)}</div>`).join('')}</div></div>`).join('')}
       ${pl && pl.auto ? '<div class="small">The game says where you are, so that wins over a picked place.</div>' : ''}</div></div>`;
   }
-  $('groups').innerHTML = h; curTiles = [];
+  setGroups(h); curTiles = [];
 }
 // taps on the mining card / views (the side panel is rebuilt often, so listen on the containers)
 function mineTap(e) {
@@ -615,7 +643,7 @@ function mineTap(e) {
   if (a === 'rs') return mineGo('rs');
   if (a === 'pick') return mineGo('loc');
   if (a === 'back') { mineView = null; manualUntil = Date.now() + 45000; renderPage(); renderSide(); return; }
-  if (a === 'place') { localStorage.setItem(MINE_KEY, el.dataset.id); mineView = null; renderPage(); renderSide(); }
+  if (a === 'place') { localStorage.setItem(MINE_KEY, el.dataset.id); mineMemo = ''; mineView = null; renderPage(); renderSide(); }
 }
 document.addEventListener('DOMContentLoaded', () => { ['side', 'groups'].forEach(id => $(id) && $(id).addEventListener('pointerdown', mineTap)); loadMine(); });
 if (document.readyState !== 'loading') { ['side', 'groups'].forEach(id => $(id) && $(id).addEventListener('pointerdown', mineTap)); loadMine(); }
@@ -723,7 +751,7 @@ function renderSide() {
       <div class="small ellip" style="margin-top:3px">${c.title || ''}${c.giver_name ? ' · ' + c.giver_name : ''}</div></div>`;
   }
   if (on('crimestat') && ast.crime_stat) h += `<div class="card" style="border-color:var(--bad)"><h4>CRIMESTAT</h4><span class="big" style="color:var(--bad)">${ast.crime_stat}</span></div>`;
-  $('side').innerHTML = h;
+  setHtml($('side'), h);
   // header
   const t = THEMES[themeKey] || THEMES.DEFAULT;
   const brand = v && v.name ? 'brand-' + String(v.class_name || v.name).split('_')[0].toLowerCase() : '';
@@ -768,8 +796,12 @@ window.addEventListener('resize', () => applyDisplay(DISPLAY));
 let themeKey = '';
 function applyTheme() {
   const v = S.vehicle && S.vehicle.state;
-  const code = v && (v.class_name || v.name) ? String(v.class_name || v.name).split('_')[0].toUpperCase() : 'DEFAULT';
+  // ship colours only while you sit in it: on foot (even inside the ship) the panel goes back to the default colours
+  const loco = E(S.actor && S.actor.state && S.actor.state.locomotion, 'ACTOR_LOCOMOTION_STATE_');
+  const seated = !loco || loco === 'SEATED';
+  const code = seated && v && (v.class_name || v.name) ? String(v.class_name || v.name).split('_')[0].toUpperCase() : 'DEFAULT';
   const key = THEMES[code] && opt('shipColors') ? code : 'DEFAULT';
+  document.body.classList.toggle('litacc', opt('litAccent'));
   if (key === themeKey) return; themeKey = key;
   const t = THEMES[key], r = document.documentElement.style;
   r.setProperty('--acc', t.acc); r.setProperty('--acc2', t.acc2); r.setProperty('--line', t.line); r.setProperty('--dim', t.dim);
@@ -801,29 +833,38 @@ async function openSetup() {
   if (go) { let t; go.addEventListener('pointerdown', () => { go.textContent = 'KEEP HOLDING…'; t = setTimeout(async () => {
       const res = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{"apply":true}' })).json();
       $('modal').classList.remove('show'); toast(res.ok ? `Added ${res.added} keys. Backup saved.` : res.message, res.ok); loadLayout(); }, 1200); });
-    go.addEventListener('pointerup', () => { clearTimeout(t); go.textContent = 'HOLD TO ADD KEYS'; }); }
+    const stop = () => { clearTimeout(t); go.textContent = 'HOLD TO ADD KEYS'; };   // lifting, sliding off or a cancelled touch all stop it
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) go.addEventListener(ev, stop); }
 }
 
 // ---------------- live updates ----------------
+// everything from the game (ship and player names, destinations, contracts, weapons...) is drawn into the page: markup
+// characters in any of it are swapped for look-alikes once here, so no game text can ever become HTML on a page that presses keys
+const gameText = v => typeof v === 'string' ? (/[<>"'`]/.test(v) ? v.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”').replace(/'/g, '’').replace(/`/g, 'ˋ') : v)
+  : Array.isArray(v) ? v.map(gameText) : v && typeof v === 'object' ? (Object.keys(v).forEach(k => { v[k] = gameText(v[k]); }), v) : v;
+// 10 updates a second: only touch the page when what it shows actually changed
+function setHtml(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; } }
 function connect() {
   const es = new EventSource('/events');
   es.onmessage = e => {
-    S = JSON.parse(e.data);
-    if (S.layoutVersion !== layoutVersion) { layoutVersion = S.layoutVersion; loadLayout(); }
+    S = gameText(JSON.parse(e.data));
+    if (S.layoutVersion !== layoutVersion && !layoutLoading) { const v = S.layoutVersion; layoutLoading = true;
+      loadLayout().then(ok => { if (ok) layoutVersion = v; }).finally(() => { layoutLoading = false; }); }   // only marked loaded once it really loaded
     const live = S.connected && !S.stale;
     $('dot').className = live ? 'on' : ''; $('link').textContent = live ? (S.mock ? 'MOCK' : (S.channel || 'LIVE')) : 'OFFLINE';
     const inGame = live && (S.actor || S.vehicle);
     // Buttons stay usable whenever the game is running, even without live data (telemetry switched off).
     $('standby').classList.toggle('show', !inGame && !S.gameRunning && opt('standbyClock'));
     $('sbMsg').textContent = S.connected ? 'LOADING INTO THE VERSE' : 'WAITING FOR STAR CITIZEN';
-    if (S.vehicle || !S.gameRunning) applyTheme();
+    applyTheme();   // every update: it only touches the page when the colours actually change
     if (inGame) { autoPage(); renderSide(); updateLit(); renderShipLive(); }
     else if (S.gameRunning) {
       updateLit();
-      $('side').innerHTML = (SIDE.minerals !== false && mineWanted({}) ? mineCard([]) : '') + `<div class="card" style="border-color:var(--warn)"><h4>NO LIVE DATA</h4><div class="small" style="font-size:13px;line-height:1.35">Star Citizen is running but its telemetry feed is off, so pages won't switch by themselves and lights won't show ship state. Buttons still work: pick a page on the left.</div></div>`;
+      setHtml($('side'), (SIDE.minerals !== false && mineWanted({}) ? mineCard([]) : '') + `<div class="card" style="border-color:var(--warn)"><h4>NO LIVE DATA</h4><div class="small" style="font-size:13px;line-height:1.35">Star Citizen is running but its telemetry feed is off, so pages won't switch by themselves and lights won't show ship state. Buttons still work: pick a page on the left.</div></div>`);
     }
   };
-  es.onerror = () => { $('standby').classList.add('show'); $('sbMsg').textContent = 'PANEL SERVICE NOT RUNNING'; };
+  es.onerror = () => { $('standby').classList.add('show'); $('sbMsg').textContent = 'PANEL SERVICE NOT RUNNING';
+    if (es.readyState === 2) { es.close(); setTimeout(connect, 3000); } };   // the browser gave up (e.g. an error page during a restart): start again
 }
 document.addEventListener('contextmenu', e => e.preventDefault());
 loadLayout(); connect();

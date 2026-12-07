@@ -20,6 +20,7 @@
 param([switch]$Auto, [switch]$KeepFiles)
 $ErrorActionPreference = 'Continue'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $env:TEMP   # don't hold the install folder open: it is deleted at the end
 $appKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EdgeBoard'
 $menuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Edge Board'
 $startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Edge Board.lnk'
@@ -35,7 +36,7 @@ if (-not $Auto) { $a = Read-Host 'Remove the Edge Board from this PC? [Y/n]'; if
 
 Step '1. Discord back and board stopped'
 $stop = Join-Path $target 'stop-board.ps1'
-if (Test-Path $stop) { & powershell -NoProfile -ExecutionPolicy Bypass -File $stop | ForEach-Object { "  $_" } } else { Write-Host '  (no stop script found)' }
+if (Test-Path $stop) { & powershell -NoProfile -ExecutionPolicy Bypass -File $stop -AllHome | ForEach-Object { "  $_" } } else { Write-Host '  (no stop script found)' }
 
 Step '2. Start with Windows';  Gone 'Startup shortcut' $startupLnk
 Step '3. Start Menu';          Gone 'Start Menu folder' $menuDir
@@ -67,7 +68,8 @@ $marker = Join-Path $target 'installed-by-installer.txt'
 if ($KeepFiles) { Write-Host "  kept (as asked): $target" }
 elseif (Test-Path $marker) {
   # this script lives in the folder it deletes, so a separate hidden command waits for it to exit, then deletes the folder
-  $cmd = "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q `"$target`""
+  # waits until this window has closed (and the board's Chrome/Node are gone), then tries a few times
+  $cmd = "/c (for /l %i in (1,1,60) do @(tasklist /fi `"PID eq $PID`" | find `"$PID`" >nul && ping -n 2 127.0.0.1 >nul)) & for /l %j in (1,1,5) do @(if exist `"$target`" (rmdir /s /q `"$target`" & ping -n 3 127.0.0.1 >nul))"
   Start-Process -WindowStyle Hidden -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -ArgumentList $cmd -WorkingDirectory $env:TEMP
   Write-Host "  deleting $target (a few seconds after this window closes)"
 } else {

@@ -16,6 +16,7 @@
 param([switch]$Auto, [switch]$KeepFiles)
 $ErrorActionPreference = 'Continue'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $env:TEMP   # don't hold the install folder open: it is deleted at the end
 $appKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EdgeDiscordDock'
 $menuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Edge Discord Dock'
 $startupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Edge Discord Dock.lnk'
@@ -30,8 +31,8 @@ Write-Host 'EDGE DISCORD DOCK - UNINSTALL' -ForegroundColor Cyan
 if (-not $Auto) { $a = Read-Host 'Remove Edge Discord Dock from this PC? [Y/n]'; if ($a -and -not $a.Trim().ToLower().StartsWith('y')) { 'Nothing changed.'; exit } }
 
 Step '1. Discord back and helper stopped'
-try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:29432/up' -TimeoutSec 3 | Out-Null; Write-Host '  Discord put back' } catch { Write-Host '  (helper was not running)' }
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*-File*dock.ps1*' } |
+try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:29432/up' -TimeoutSec 3 | Out-Null; Write-Host '  Discord put back'; Start-Sleep 3 } catch { Write-Host '  (helper was not running)' }   # let it show the member list again
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*-File*\dock.ps1*' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "  stopped helper (process $($_.ProcessId))" }
 
 Step '2. Start with Windows';  Gone 'Startup shortcut' $startupLnk
@@ -43,7 +44,7 @@ $marker = Join-Path $target 'installed-by-installer.txt'
 if ($KeepFiles) { Write-Host "  kept (as asked): $target" }
 elseif (Test-Path $marker) {
   # this script lives in the folder it deletes, so a separate hidden command waits for it to exit, then deletes the folder
-  $cmd = "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q `"$target`""
+  $cmd = "/c (for /l %i in (1,1,60) do @(tasklist /fi `"PID eq $PID`" | find `"$PID`" >nul && ping -n 2 127.0.0.1 >nul)) & for /l %j in (1,1,5) do @(if exist `"$target`" (rmdir /s /q `"$target`" & ping -n 3 127.0.0.1 >nul))"
   Start-Process -WindowStyle Hidden -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -ArgumentList $cmd -WorkingDirectory $env:TEMP
   Write-Host "  deleting $target (a few seconds after this window closes)"
 } else {

@@ -14,7 +14,7 @@ const STATES = [['ON_FOOT', 'On foot / EVA'], ['SEATED', 'Seated, no mode'], ['F
 const DEFAULT_AUTO = { ON_FOOT: 'foot', SEATED: 'flight', FLIGHT: 'flight', COMBAT: 'combat', MISSILE: 'combat', TURRET: 'combat', MINING: 'mining',
   SALVAGE: 'salvage', SCANNING: 'flight', QUANTUM_NAVIGATION: 'flight', REFUEL: 'flight' };
 const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: true, discordHideMembers: true, rail: true, railWidth: 112, sidePanel: true, sideWidth: 430, alwaysShow: false };
-const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['shipColors', 'Colour the panel to match the ship maker'],
+const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['shipColors', 'Colour the panel to match the ship maker'], ['litAccent', 'Buttons that are on glow in the ship colour (off: green)'],
   ['shipPictures', 'Show ship pictures on SHIP > STATUS'], ['cursorSwap', 'Ctrl+Alt+E moves the mouse to/from the Edge'], ['keyLabels', 'Show the key on each button'],
   ['standbyClock', 'Clock screen while waiting for the game']];
 const BTN_KEYS = ['a', 'a2', 'app', 'appLabel', 'appIcon', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
@@ -97,14 +97,16 @@ function cleanTile(t) {
   if (t.t === 'btn') return cleanBtn(t);
   if (t.t === 'label') { const o = { t: 'label', ...cleanBox(t), label: str(t.label, 40) || '' }; if (name(t.lit)) o.lit = t.lit; return o; }
   if (t.t === 'folder') return { t: 'folder', ...cleanBox(t), label: str(t.label, 40) || 'Folder', icon: name(t.icon) || 'folder',
-    items: (Array.isArray(t.items) ? t.items : []).slice(0, 80).map(b => cleanBtn(b, true)) };
+    items: (Array.isArray(t.items) ? t.items : []).slice(0, 80).filter(b => b && typeof b === 'object').map(b => cleanBtn(b, true)) };
   if (t.t === 'widget' && ['diaglive', 'note'].includes(t.widget)) { const o = { t: 'widget', widget: t.widget, ...cleanBox(t) }; if (t.widget === 'note') o.text = str(t.text, 200) || ''; return o; }
   return null;
 }
 const cleanTiles = a => (Array.isArray(a) ? a : []).slice(0, 120).map(cleanTile).filter(Boolean);
 function sanitize(c, PAGES) {
   const d = defaults(PAGES), out = { version: 1 };
-  const pages = Array.isArray(c.pages) ? c.pages.slice(0, 20) : d.pages, ids = new Set();
+  c = c && typeof c === 'object' ? c : {};
+  let pages = Array.isArray(c.pages) ? c.pages.slice(0, 20).filter(p => p && typeof p === 'object') : d.pages; if (!pages.length) pages = d.pages;   // a broken entry never wipes the layout
+  const ids = new Set();
   out.pages = pages.map(p => {
     let id = name(p.id) || 'page'; while (ids.has(id)) id += '_'; ids.add(id);
     const o = { id, label: str(p.label, 20) || id.toUpperCase(), icon: name(p.icon) || 'flight', hidden: p.hidden === true };
@@ -118,7 +120,7 @@ function sanitize(c, PAGES) {
   out.side = {}; for (const [k] of SIDE_CARDS) out.side[k] = !(c.side && c.side[k] === false);
   out.header = {}; for (const [k] of HEADER_ITEMS) out.header[k] = !(c.header && c.header[k] === false);
   out.options = {}; for (const [k] of OPTIONS) out.options[k] = !(c.options && c.options[k] === false);
-  out.themes = {}; for (const [k, v] of Object.entries(c.themes || {}).slice(0, 60)) if (/^[A-Z0-9]{2,6}$/.test(k) && v) { const a = color(v.acc), b = color(v.acc2); if (a || b) out.themes[k] = { ...(a && { acc: a }), ...(b && { acc2: b }) }; }
+  out.themes = {}; for (const [k, v] of Object.entries(c.themes || {}).slice(0, 60)) if ((/^[A-Z0-9]{2,6}$/.test(k) || k === 'DEFAULT') && v && typeof v === 'object') { const a = color(v.acc), b = color(v.acc2); if (a || b) out.themes[k] = { ...(a && { acc: a }), ...(b && { acc2: b }) }; }
   const dd = c.display || {};
   out.display = { mode: dd.mode === 'icue' ? 'icue' : 'window', width: int(dd.width, 640, 2560, 1600), side: dd.side === 'right' ? 'right' : 'left', discord: dd.discord !== false, discordHideMembers: dd.discordHideMembers !== false,
     rail: dd.rail !== false, railWidth: int(dd.railWidth, 70, 200, 112), sidePanel: dd.sidePanel !== false, sideWidth: int(dd.sideWidth, 250, 700, 430), alwaysShow: dd.alwaysShow === true };
@@ -137,7 +139,7 @@ function save(dir, data, PAGES) {
     fs.copyFileSync(file(dir), path.join(bdir, 'custom-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'));
     const old = fs.readdirSync(bdir).sort(); while (old.length > 30) fs.unlinkSync(path.join(bdir, old.shift()));   // keep the last 30
   }
-  fs.writeFileSync(file(dir), JSON.stringify(clean, null, 1));
+  const tmp = file(dir) + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(clean, null, 1)); fs.renameSync(tmp, file(dir));   // never a half-written file
   return clean;
 }
 function reset(dir) {   // back up, then remove: the defaults take over
@@ -148,7 +150,7 @@ function reset(dir) {   // back up, then remove: the defaults take over
 }
 // every action the panel can press (for Set up keys)
 function actionsUsed(c) {
-  const out = new Set(), add = t => { if (t.a) out.add(t.a); (t.items || []).forEach(add); };
+  const out = new Set(), add = t => { if (t.a) out.add(t.a); if (t.a2) out.add(t.a2); (t.items || []).forEach(add); };   // a2: a toggle's 'off' action needs a key too
   for (const p of c.pages) { if (p.kind === 'ship') Object.values(p.views).forEach(v => v.tiles.forEach(add)); else p.tiles.forEach(add); }
   return [...out].filter(a => !BLOCKED.includes(a));
 }

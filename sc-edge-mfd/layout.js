@@ -78,9 +78,9 @@ const PAGES = [
       { a: 'v_master_mode_set_scm', label: 'SCM', icon: 'scm', lit: 'modeScm' },
       { a: 'v_toggle_qdrive_engagement', label: 'Quantum', icon: 'qt', lit: 'qt' },
       { a: 'v_ifcs_vector_decoupling_toggle', label: 'Decouple', icon: 'decouple', lit: 'decoupled', on: ['Decoupled', 'decouple'], off: ['Coupled', 'coupled'] },
-      { a: 'v_ifcs_toggle_esp', label: 'ESP', icon: 'esp', lit: 'esp' },
-      { a: 'v_ifcs_toggle_gforce_safety', label: 'G-Safe', icon: 'gsafe', lit: 'gsafe' },
-      { a: 'v_ifcs_proximity_assist_toggle', label: 'Prox Assist', icon: 'prox', lit: 'prox' },
+      { a: 'v_ifcs_toggle_esp', label: 'ESP', icon: 'esp', lit: 'esp', on: ['ESP On', 'esp'], off: ['ESP Off', 'espoff'] },
+      { a: 'v_ifcs_toggle_gforce_safety', label: 'G-Safe', icon: 'gsafe', lit: 'gsafe', on: ['G-Safe On', 'gsafeon'], off: ['G-Safe Off', 'gsafeoff'] },
+      { a: 'v_ifcs_proximity_assist_toggle', label: 'Prox Assist', icon: 'prox', lit: 'prox', on: ['Prox Assist On', 'prox'], off: ['Prox Assist Off', 'proxoff'] },
       { a: 'v_invoke_ping', label: 'Ping', icon: 'ping', hold: true },
     ] },
     { title: 'DOORS · ASSIST', buttons: [
@@ -102,7 +102,7 @@ const PAGES = [
       { a: 'v_set_missile_mode', label: 'Missile Mode', icon: 'missile' },
       { a: 'v_weapon_gimbals_state_toggle', label: 'Gimbal Lock', icon: 'gimbal', lit: 'gimbalLocked', on: ['Gimbal Locked', 'gimballock'], off: ['Gimbal Free', 'gimbal'] },
       { a: 'v_weapon_aim_type_cycle', label: 'Aim Type', icon: 'aim' },
-      { a: 'v_weapon_staggered_fire_toggle', label: 'Stagger', icon: 'stagger', lit: 'stagger' },
+      { a: 'v_weapon_staggered_fire_toggle', label: 'Stagger', icon: 'stagger', lit: 'stagger', on: ['Stagger On', 'stagger'], off: ['Stagger Off', 'staggeroff'] },
     ] },
     { title: 'DEFENSE', buttons: [
       { a: 'v_weapon_countermeasure_decoy_launch', label: 'Decoy', icon: 'flare', hold: true },

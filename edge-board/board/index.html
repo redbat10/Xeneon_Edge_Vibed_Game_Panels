@@ -77,7 +77,7 @@
 
   <!-- A game's own panel, shown inside the board (Star Citizen: the SC Edge MFD page from its own service) -->
   <section id="page-game" class="hidden">
-    <iframe id="game-frame" title="Game panel"></iframe>
+    <iframe id="game-frame" title="Game panel" sandbox="allow-scripts allow-same-origin allow-forms"></iframe>   <!-- a panel can run its own page, but not take over the board or open pop-ups -->
     <div id="game-wait" class="hidden">Starting the panel…</div>
     <div class="gbtns">
       <button data-act="discord" id="btn-gdock"><span class="ico" data-ico="discord"></span><em id="gdock-lbl">Dock</em></button>

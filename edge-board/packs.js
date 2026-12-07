@@ -62,8 +62,11 @@ function readZip(file) {
     if (name.endsWith('/')) continue;
     total += usize; if (total > MAX_BYTES) throw new Error('zip is too big (over 300 MB)');
     const d0 = lho + 30 + b.readUInt16LE(lho + 26) + b.readUInt16LE(lho + 28), raw = b.subarray(d0, d0 + csize);
-    const data = method === 0 ? raw : method === 8 ? zlib.inflateRawSync(raw) : null;
+    let data = null;
+    if (method === 0) data = raw;
+    else if (method === 8) { try { data = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, usize) }); } catch { throw new Error('broken or oversized file in the zip: ' + name); } }
     if (!data) throw new Error('zip uses an unsupported compression: ' + name);
+    if (data.length !== usize) throw new Error('file size in the zip does not match: ' + name);   // the size limit above relies on the declared size
     out.push({ name, data });
   }
   return out;
@@ -100,14 +103,17 @@ function checkPack(files) {
     if (tops.size === 1 && gj) root = gj.name.split('/')[0] + '/';
     else throw new Error('no game.json found (it must be at the top of the pack)');
   }
-  const list = [];
+  const list = [], seen = new Set();
   for (const f of files) {
     if (!f.name.startsWith(root)) continue;
     const rel = safeRel(f.name.slice(root.length)); if (!rel) throw new Error('unsafe file path in the pack: ' + f.name);
+    // Windows treats Game.json, game.json and "game.json." as the same file: a second copy could replace the checked one
+    if (rel.split('/').some(p => /[. ]$/.test(p))) throw new Error('file name ends in a dot or space: ' + f.name);
+    const key = rel.toLowerCase(); if (seen.has(key)) throw new Error('the pack has the same file twice: ' + f.name); seen.add(key);
     list.push({ name: rel, data: f.data });
   }
   let g; try { g = JSON.parse(list.find(f => f.name === 'game.json').data.toString('utf8').replace(/^\uFEFF/, '')); } catch (e) { throw new Error('game.json is not valid JSON: ' + e.message); }
-  const game = normalize(g, problems);
+  const game = normalize(g, problems); delete game.builtin;   // only packs that ship with the board are built in
   const svc = game.panel.service;
   const runs = svc ? (svc.node ? 'node ' + svc.node : svc.exe) : null;
   for (const f of list) {
@@ -121,12 +127,19 @@ function checkPack(files) {
   if (game.panel.type === 'page' && !list.some(f => f.name === game.panel.page)) problems.push('panel page missing: ' + game.panel.page);
   return { game, files: list, problems, runs, bytes: list.reduce((a, f) => a + f.data.length, 0) };
 }
+const BUILTIN = { starcitizen: 'starcitizen' };   // packs that ship with the board
+const RESERVED_IDS = new Set(['board', 'games', 'frame', 'wait', 'settings', 'api', 'w', 'icon']);
+const NOT_A_GAME = new Set(['explorer.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe', 'windowsterminal.exe', 'conhost.exe', 'openconsole.exe', 'wt.exe',
+  'chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'opera.exe', 'vivaldi.exe', 'discord.exe', 'notepad.exe', 'regedit.exe', 'mmc.exe', 'taskmgr.exe',
+  'rundll32.exe', 'mshta.exe', 'wscript.exe', 'cscript.exe', 'node.exe', 'python.exe', 'code.exe', 'steam.exe', 'epicgameslauncher.exe', 'icue.exe']);
 function normalize(g, problems = []) {
   const s = (v, n) => String(v == null ? '' : v).slice(0, n);
   const o = { format: 1, id: s(g.id, 40).toLowerCase(), name: s(g.name, 40), version: s(g.version || '1.0', 20), author: s(g.author, 60),
     description: s(g.description, 300), process: s(g.process, 80), exe: s(g.exe, 400), auto_open: g.auto_open !== false };
-  if (g.builtin) o.builtin = s(g.builtin, 40);
+  if (g.builtin && BUILTIN[o.id] === g.builtin) o.builtin = g.builtin;   // only the shipped ids may be built in
   if (!ID_RE.test(o.id)) problems.push('id must be lowercase letters, numbers and dashes: "' + o.id + '"');
+  if (RESERVED_IDS.has(o.id)) problems.push('"' + o.id + '" is a name the board uses itself: pick another id');
+  if (NOT_A_GAME.has(o.process.toLowerCase())) problems.push('"' + o.process + '" is a Windows, browser or chat program, not a game: a panel may only press keys into a game');
   if (!o.name) problems.push('name is missing');
   if (!/^[^\\/:*?"<>|]+\.exe$/i.test(o.process)) problems.push('process must be the game\'s .exe name (like MyGame.exe), got "' + o.process + '"');
   const p = g.panel || {}; const t = p.type;
@@ -181,9 +194,13 @@ function create(dir) {
     },
     install(pack) {   // writes into games/<id>, replacing an older copy
       const target = path.join(dir, pack.game.id), tmp = target + '.new-' + Date.now();
-      for (const f of pack.files) { const p = path.join(tmp, ...f.name.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.name === 'game.json' ? JSON.stringify(Object.assign(JSON.parse(f.data.toString('utf8').replace(/^\uFEFF/, '')), { id: pack.game.id }), null, 2) : f.data); }
-      if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
-      fs.renameSync(tmp, target);
+      const game = Object.assign({}, pack.game); delete game.problems; delete game.builtin;   // the checked copy, not the raw file
+      for (const f of pack.files) { const p = path.join(tmp, ...f.name.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.name === 'game.json' ? JSON.stringify(game, null, 2) : f.data); }
+      // swap in: old copy aside first, so a locked file can't leave you with half a pack
+      const old = target + '.old-' + Date.now();
+      if (fs.existsSync(target)) fs.renameSync(target, old);
+      try { fs.renameSync(tmp, target); } catch (e) { if (fs.existsSync(old)) fs.renameSync(old, target); throw e; }
+      if (fs.existsSync(old)) try { fs.rmSync(old, { recursive: true, force: true }); } catch { }
       return pack.game.id;
     },
     save(g) {   // a "buttons" pack from the panel maker

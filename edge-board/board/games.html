@@ -81,6 +81,7 @@
 
 <script src="icons.js"></script>
 <script>
+let hashDone = false, iconBust = Date.now();   // open #id's editor once; icons re-downloaded once per page open (and after a save)
 'use strict';
 const $ = id => document.getElementById(id);
 const post = (u, b) => fetch(u, { method: 'POST', headers: { 'x-eb': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json());
@@ -103,11 +104,11 @@ async function load() {
     c.querySelector('.meta').textContent = [TYPE[g.type] + (g.buttons != null ? ' · ' + g.buttons + ' buttons' : ''), 'watches ' + g.process, 'v' + g.version, g.author && 'by ' + g.author,
       g.running ? 'RUNNING' : null].filter(Boolean).join(' · ');
     c.querySelector('.probs').textContent = [g.missing].concat(g.problems || []).filter(Boolean).join(' · ');
-    const gi = c.querySelector('.gi'); if (g.icon) gi.style.backgroundImage = 'url(' + g.icon + '?' + Date.now() + ')'; else gi.innerHTML = '<span class="ico" data-ico="gamepad"></span>';
+    const gi = c.querySelector('.gi'); if (g.icon) gi.style.backgroundImage = 'url(' + g.icon + '?' + iconBust + ')'; else gi.innerHTML = '<span class="ico" data-ico="gamepad"></span>';
     const acts = c.querySelector('.acts');
     const add = (label, fn, cls) => { const b = document.createElement('button'); b.className = 'btn small ' + (cls || ''); b.textContent = label; b.onclick = fn; acts.appendChild(b); };
     if (g.type === 'buttons') add('Edit', () => edit(id));
-    if (g.type !== 'url') add('Preview', () => open('http://127.0.0.1:29452/' + id + '/', '_blank'));
+    if (g.type !== 'url') add('Preview', () => open(g.panel_url || ('http://127.0.0.1:29452/' + id + '/'), '_blank'));
     if (g.type === 'buttons') add('Export as iCUE widget', async () => { const r = await post('/api/packs/icue', { id });
       say(r.ok ? 'Saved ' + r.file + '. Import it in iCUE: your XENEON EDGE › widgets › + › Import.' : 'Not exported: ' + r.why, r.ok ? 'good' : 'bad'); });
     if (!g.builtin) add('Share…', async () => { const r = await post('/api/packs/export', { id }); say(r.ok ? 'Saved ' + r.file + ' (send that file to a friend)' : r.why, r.ok ? 'good' : 'bad'); });
@@ -134,7 +135,7 @@ async function load() {
     box.appendChild(c);
   }
   drawIcons(box);
-  if (location.hash.length > 1) { const el = $('g-' + location.hash.slice(1)); if (el) { el.scrollIntoView(); el.style.outline = '2px solid var(--accent)'; }
+  if (location.hash.length > 1 && !hashDone) { hashDone = true; const el = $('g-' + location.hash.slice(1)); if (el) { el.scrollIntoView(); el.style.outline = '2px solid var(--accent)'; }
     if (DATA.games[location.hash.slice(1)] && DATA.games[location.hash.slice(1)].type === 'buttons' && $('maker').classList.contains('hidden')) edit(location.hash.slice(1)); }
 }
 
@@ -188,12 +189,16 @@ function record(input) {
     if (!e.code || /^(Meta|OS)/.test(e.code)) return; held.add(e.code); const mods = [...held].filter(c => MOD.test(c)), keys = [...held].filter(c => !MOD.test(c));
     combo = mods.concat(keys.slice(-1)); show(); };
   const up = e => { e.preventDefault(); held.delete(e.code); if (!held.size && combo.length) done(true); };
-  const done = keep => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); $('cap').classList.add('hidden'); if (keep) input.value = combo.join('+'); };
+  // leaving the window while a key is held (Alt+Tab, Win key) never sends its key-up: blur or a tap on the overlay cancels
+  const blur = () => done(false), tap = e => { if (e.target === $('cap')) done(false); };
+  const done = keep => { removeEventListener('keydown', down, true); removeEventListener('keyup', up, true); removeEventListener('blur', blur); $('cap').removeEventListener('click', tap);
+    $('cap').classList.add('hidden'); if (keep) input.value = combo.join('+'); };
   combo = []; show(); $('cap').classList.remove('hidden'); addEventListener('keydown', down, true); addEventListener('keyup', up, true);
+  addEventListener('blur', blur); $('cap').addEventListener('click', tap);
 }
 function openMaker(g) {
   editing = g ? g.id : null; $('maker').classList.remove('hidden'); $('mk-title').textContent = g ? 'Edit ' + g.name : 'Make a game panel';
-  $('mk-name').value = g ? g.name : ''; $('mk-id').value = g ? g.id : ''; $('mk-id').disabled = !!g; $('mk-proc').value = g ? g.process : '';
+  $('mk-name').value = g ? g.name : ''; $('mk-id').value = g ? g.id : ''; $('mk-id').disabled = !!g; $('mk-proc').value = g ? g.process : ''; $('mk-proc').dataset.exe = g && g.exe || '';   // never another panel's exe
   $('mk-cols').value = g ? g.panel.columns : 6; $('mk-author').value = g ? g.author : ''; $('mk-ver').value = g ? g.version : '1.0'; $('mk-desc').value = g ? g.description : '';
   $('mk-rows').innerHTML = ''; ((g && g.panel.buttons) || [{ label: 'Map', keys: 'KeyM', icon: 'map' }]).forEach(row);
   $('mk-msg').textContent = ''; $('maker').scrollIntoView();
@@ -203,6 +208,7 @@ $('make').onclick = () => openMaker(null);
 $('mk-cancel').onclick = () => $('maker').classList.add('hidden');
 $('mk-add').onclick = () => row({ ms: 100 });
 $('mk-name').oninput = () => { if (!editing) $('mk-id').placeholder = $('mk-name').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'auto'; };
+$('mk-proc').oninput = () => { $('mk-proc').dataset.exe = ''; };   // typed a different program: the picked exe no longer fits
 $('mk-exe').onclick = async () => { const r = await post('/api/packs/pickexe'); if (r.ok) { $('mk-proc').value = r.process; $('mk-proc').dataset.exe = r.path; } };
 $('mk-save').onclick = async () => {
   const id = editing || $('mk-id').value.trim() || $('mk-id').placeholder;
@@ -212,7 +218,7 @@ $('mk-save').onclick = async () => {
       label: tr.querySelector('.l').value.trim(), keys: tr.querySelector('.kk').value.trim(), ms: +tr.querySelector('.ms').value || 100,
       icon: tr.querySelector('.ic').value, group: tr.querySelector('.gr').value.trim(), color: tr.querySelector('.co').dataset.set ? tr.querySelector('.co').value : '' })).filter(b => b.label || b.keys) } };
   const r = await post('/api/packs/save', { game, isNew: !editing });
-  if (r.ok) { editing = r.id; $('mk-id').value = r.id; $('mk-id').disabled = true; $('mk-msg').innerHTML = '<span class="good">Saved ✓ It\'s in the Games menu on the Edge.</span>'; load(); }
+  if (r.ok) { editing = r.id; $('mk-id').value = r.id; $('mk-id').disabled = true; $('mk-msg').innerHTML = '<span class="good">Saved ✓ It\'s in the Games menu on the Edge.</span>'; iconBust = Date.now(); load(); }
   else $('mk-msg').innerHTML = '<span class="bad">' + (r.problems || [r.why]).map(esc).join('<br>') + '</span>';
 };
 drawIcons(); load();

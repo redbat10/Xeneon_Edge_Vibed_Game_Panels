@@ -11,7 +11,11 @@ here = fso0.GetParentFolderName(WScript.ScriptFullName)
 ' Discord when you tap Dock. So this starts the board instead of the old mfd-host window (backup: .bak-2026-12-05).
 Dim board
 board = fso0.GetAbsolutePathName(here & "\..\edge-board-win\start-board.vbs")
-If fso0.FileExists(board) Then sh.Run "wscript.exe """ & board & """", 0, False
+If fso0.FileExists(board) Then
+  sh.Run "wscript.exe """ & board & """", 0, False
+ElseIf fso0.FileExists(here & "\start-panel.vbs") Then   ' shared copy without the Edge Board: the panel's own window
+  sh.Run "wscript.exe """ & here & "\start-panel.vbs""", 0, False
+End If
 
 ' the RSI Launcher: usual install folder, else the path the launcher registered for uninstall
 Dim fso, exe, k
@@ -28,5 +32,5 @@ End If
 If fso.FileExists(exe) Then
   sh.Run """" & exe & """", 1, False
 Else
-  MsgBox "RSI Launcher not found. The Edge Board is running; start the launcher yourself.", 64, "SC Edge MFD"
+  MsgBox "RSI Launcher not found. The panel is running; start the launcher yourself.", 64, "SC Edge MFD"
 End If

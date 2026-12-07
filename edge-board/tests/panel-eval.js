@@ -12,6 +12,6 @@ const expr = process.argv[2];
   const call = (method, params) => new Promise(r => { wait[++id] = r; ws.send(JSON.stringify({ id, method, params })); });
   await call('Runtime.enable', {}); await new Promise(r => setTimeout(r, 300));
   if (!ctx) { console.log('no game panel frame'); ws.close(); return; }
-  const m = await call('Runtime.evaluate', { expression: expr, contextId: ctx, returnByValue: true });
+  const m = await call('Runtime.evaluate', { expression: expr, contextId: ctx, returnByValue: true, includeCommandLineAPI: true });
   console.log(JSON.stringify(m.result.exceptionDetails ? m.result.exceptionDetails.exception.description : m.result.result.value)); ws.close();
 })();

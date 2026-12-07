@@ -39,8 +39,8 @@ function Lnk($path, $target, $args_, $desc, $icon) {
   if ($icon) { $s.IconLocation = $icon }; $s.Save()
 }
 function StopHelper {
-  try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:29432/up' -TimeoutSec 3 | Out-Null } catch {}   # Discord back first
-  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*-File*dock.ps1*' } |
+  try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:29432/up' -TimeoutSec 3 | Out-Null; Start-Sleep 3 } catch {}   # Discord back first (and its member list)
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*-File*\dock.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "  stopped running helper (process $($_.ProcessId))" }
 }
 
@@ -60,11 +60,14 @@ else {
   New-Item -ItemType Directory -Force $InstallDir | Out-Null
   foreach ($i in $items) {
     $p = Join-Path $src $i
-    if (Test-Path $p) { Copy-Item $p (Join-Path $InstallDir $i) -Recurse -Force; Write-Host "  $i" } else { Write-Host "  (missing, skipped) $i" -ForegroundColor Yellow }
+    # a folder is copied INTO an existing one (dist\dist): copy its contents instead, so an update replaces the old files
+    if (Test-Path $p -PathType Container) { $t = Join-Path $InstallDir $i; New-Item -ItemType Directory -Force $t | Out-Null; Copy-Item (Join-Path $p '*') $t -Recurse -Force; Write-Host "  $i" }
+    elseif (Test-Path $p) { Copy-Item $p (Join-Path $InstallDir $i) -Force; Write-Host "  $i" } else { Write-Host "  (missing, skipped) $i" -ForegroundColor Yellow }
   }
 }
-# marker: the uninstaller only deletes a folder that the installer made
-Set-Content (Join-Path $InstallDir 'installed-by-installer.txt') "Edge Discord Dock $version installed $(Get-Date -Format s). The uninstaller removes this folder."
+# marker: the uninstaller only deletes a folder that the installer made (never the folder you ran this from)
+if (-not $same) { Get-ChildItem $InstallDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue }
+if (-not $same) { Set-Content (Join-Path $InstallDir 'installed-by-installer.txt') "Edge Discord Dock $version installed $(Get-Date -Format s). The uninstaller removes this folder." }
 
 Step '3. Start Menu'
 New-Item -ItemType Directory -Force $menuDir | Out-Null

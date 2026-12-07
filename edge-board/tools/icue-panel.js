@@ -1,14 +1,16 @@
 // Turns a button game panel (games\<id>\game.json, "buttons" type) into an iCUE widget, so it can sit on an iCUE profile
 // linked to the game. Its buttons ask the Edge Board to press that panel's own keys (only into the game, only while it's
-// in front). Built with Corsair's packer (vendor\icuewidget-cli).   build(game, outDir) -> path of the .icuewidget
+// in front). Built with Corsair's packer (vendor\icuewidget-cli).   build(game, outDir) -> Promise of the .icuewidget's path
 'use strict';
-const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
+const fs = require('fs'), path = require('path'), { execFile } = require('child_process');
 const ROOT = path.join(__dirname, '..'), PORT = 29450;
 const CLI = path.join(ROOT, 'vendor', 'icuewidget-cli', 'node-bin', 'icuewidget.js');
 const semver = v => { const n = String(v || '1').split('.').map(x => parseInt(x, 10) || 0).concat(0, 0).slice(0, 3); return n.join('.'); };   // iCUE wants 1.2.3
+// data inside an inline <script>: "<" escaped so a label like </script> can't end the script early
+const js = v => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const ascii = s => String(s).replace(/[^\x20-\x7e]/g, '').replace(/[<>&"']/g, '').trim();   // iCUE wants plain ASCII in the header
 
-function build(g, outDir) {
+async function build(g, outDir) {
   if (!fs.existsSync(CLI)) throw new Error("Corsair's widget packer isn't in this copy (vendor\\icuewidget-cli)");
   const name = ascii(g.name) || g.id, title = 'Game panel - ' + name;
   const dir = path.join(ROOT, 'cache', 'icue-panel', g.id); fs.rmSync(dir, { recursive: true, force: true });
@@ -60,7 +62,7 @@ ${icons}
   'use strict';
   // ${title}: made from the Edge Board panel maker. Each button asks the Edge Board (127.0.0.1:${PORT}) to press that
   // panel's own keys; the Edge Board only does it while ${ascii(g.process)} is the window in front.
-  var GAME = '${g.id}', NAME = ${JSON.stringify(name)}, BUTTONS = ${JSON.stringify(buttons)};
+  var GAME = '${g.id}', NAME = ${js(name)}, BUTTONS = ${js(buttons)};
   function opt(n, d) { try { var v = window[n]; return v === undefined || v === null || v === '' ? d : v; } catch (e) { return d; } }
   function say(t) { var n = document.getElementById('note'); n.textContent = t; clearTimeout(say.t); say.t = setTimeout(function () { n.textContent = ''; }, 2500); }
   function draw() {
@@ -89,7 +91,10 @@ ${icons}
 `);
   fs.mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, name.replace(/[^\w .-]/g, '').replace(/\s+/g, ' ').trim() + ' game panel.icuewidget');
-  const out = execFileSync(process.execPath, [CLI, 'package', dir, '-o', file], { cwd: ROOT, env: { ...process.env, ICUEWIDGET_NO_UPDATE_CHECK: '1', NO_COLOR: '1' }, encoding: 'utf8' });
+  // in the background with a time limit, so the board keeps answering taps while Corsair's packer runs
+  const out = await new Promise((res, rej) => execFile(process.execPath, [CLI, 'package', dir, '-o', file],
+    { cwd: ROOT, env: { ...process.env, ICUEWIDGET_NO_UPDATE_CHECK: '1', NO_COLOR: '1' }, encoding: 'utf8', timeout: 30000, windowsHide: true },
+    (e, so, se) => e ? rej(new Error(e.killed ? "Corsair's packer took too long" : (String(se || e.message).trim().split('\n').pop() || 'packer failed'))) : res(so)));
   if (/Warnings/.test(out)) fs.writeFileSync(path.join(dir, 'packer-warnings.txt'), out);
   return file;
 }

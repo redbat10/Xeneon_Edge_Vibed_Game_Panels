@@ -19,7 +19,8 @@ window.EdgePanel = (function () {
     } catch (e) { return { ok: false, why: 'board not answering' }; }
   }
   async function state() { try { return await (await fetch(base + '/api/state', { cache: 'no-store' })).json(); } catch (e) { return { running: false }; } }
-  function onState(fn, every) { const tick = async () => { fn(await state()); setTimeout(tick, every || 2000); }; tick(); }
+  function onState(fn, every) {   // keeps going even if fn throws once
+    const tick = async () => { try { fn(await state()); } catch (e) { console.error(e); } setTimeout(tick, every || 2000); }; tick(); }
   function fit(w, h) {
     const apply = () => { document.documentElement.style.zoom = Math.min(innerWidth / w, innerHeight / h); };
     addEventListener('resize', apply); apply();
