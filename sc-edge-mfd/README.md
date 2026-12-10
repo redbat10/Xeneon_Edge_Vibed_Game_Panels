@@ -133,4 +133,4 @@ Start with **HOW-IT-WORKS.md**. It is written so you, or an AI coding assistant,
 
 ## Licence
 
-Code: public domain, Unlicense (see `LICENSE`): do whatever you want with it. Third-party parts and game art: see `NOTICE.md`.
+Code: **GPL-3.0** (see `LICENSE` and `COPYING-NOTICE.md`): use it, change it and share it freely; if you share a changed version, keep it open and keep the credits. (Versions before 2026-12-09 were public domain.) Third-party parts and game art: see `NOTICE.md`.

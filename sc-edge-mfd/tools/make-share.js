@@ -9,7 +9,7 @@ const OUT = path.join(OUT_ROOT, 'SC-Edge-MFD');
 const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js', 'mining.js',
   'mfd.html', 'editor.html', 'mock-actions.json', 'mfd-host.ps1', 'cursor-swap.ps1', 'cursor-swap.vbs', 'open-customizer.ps1', 'open-customizer.vbs',
   'launch-rsi-with-mfd.vbs', 'start-panel.vbs', 'start-panel.cmd', 'customizer.cmd', 'SETUP.cmd', 'setup.ps1',
-  'README.md', 'HOW-IT-WORKS.md', 'LICENSE', 'NOTICE.md',
+  'README.md', 'HOW-IT-WORKS.md', 'LICENSE', 'COPYING-NOTICE.md', 'NOTICE.md',
   'tools/setup-keys.js', 'tools/export-sc-keys.js', 'tools/get-icons.js', 'tools/get-game-icons.js', 'tools/get-ships.js', 'tools/clean-icons.js',
   'tools/copy-binds-live-to-ptu.js', 'tools/make-share.js', 'share-keys/layout_SC_Edge_MFD_exported.xml'];
 const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); };

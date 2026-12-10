@@ -12,7 +12,7 @@ and any other small touchscreen. Use it **instead of iCUE**, or **inside iCUE** 
 > line by line. That's why everything is plain, readable source with no compiled or hidden parts, so you (or an AI
 > you trust) can check it yourself. See [Read the code yourself](#read-the-code-yourself).
 
-Free and public domain (Unlicense: do whatever you want with it), no accounts, no ads, no telemetry. Unofficial: not made by or affiliated with Corsair or
+Free and open source, no accounts, no ads, no telemetry. The Edge Board, Discord Dock and Linux board are public domain (Unlicense); the SC Edge MFD is GPL-3.0 (see [Credits and licences](#credits-and-licences)). Unofficial: not made by or affiliated with Corsair or
 Cloud Imperium Games.
 
 ---
@@ -265,7 +265,7 @@ game panels. Our widgets are normal iCUE widgets that you import yourself and ca
 <details>
 <summary><b>Can I change it?</b></summary>
 
-Yes. Our code is public domain (Unlicense): copy it, change it, sell it, no credit needed. Each project's README has a "change it yourself" section, and the
+Yes. The Edge Board, Discord Dock and Linux board are public domain (Unlicense): copy it, change it, sell it, no credit needed. The SC Edge MFD is GPL-3.0: change and share it freely, but keep shared versions open and keep the credits. Each project's README has a "change it yourself" section, and the
 code is commented in plain language so an AI can work on it too.
 </details>
 
@@ -305,7 +305,9 @@ Quick checks anyone can do:
 ## Credits and licences
 
 - Made by **redbat10** with **Claude** (Anthropic's AI). Code written and committed by Claude.
-- Our code: public domain, [Unlicense](LICENSE) (no conditions). Each project also has its own `LICENSE`, and third-party notices are in
+- Our code: the Edge Board, Discord Dock and Linux board are public domain, [Unlicense](LICENSE) (no conditions). The **SC Edge MFD is
+  GPL-3.0** ([`sc-edge-mfd/LICENSE`](sc-edge-mfd/LICENSE), [plain-words note](sc-edge-mfd/COPYING-NOTICE.md)); its versions before
+  2026-12-09 were public domain. Each project has its own `LICENSE`, and third-party notices are in
   [`edge-board/CREDITS.txt`](edge-board/CREDITS.txt) and [`sc-edge-mfd/NOTICE.md`](sc-edge-mfd/NOTICE.md).
 - `vendor/icuewidget-cli`: Corsair's iCUE widget packer, Apache-2.0.
 - Star Citizen®, Roberts Space Industries® and Cloud Imperium® are trademarks of Cloud Imperium Rights LLC. Game art
