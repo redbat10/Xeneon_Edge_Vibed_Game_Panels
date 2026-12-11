@@ -171,6 +171,10 @@ const PAGES = [
     ] },
   ] },
   // SHIP: rebuild of the in-game MFD screens. Buttons without `a` are status-only (the game reports it, but has no key for it).
+  // HAULING: drawn by the panel from the game log (gamelog.js): route stops, open contracts, logbook
+  { id: 'haul', label: 'HAULING', icon: 'sc-cargogrid', custom: 'haul', groups: [] },
+  // STASH: refinery orders, refined ores with quality, minerals you want, blueprints (stash.js + game log)
+  { id: 'stash', label: 'STASH', icon: 'chest', custom: 'stash', groups: [] },
   { id: 'ship', label: 'SHIP', icon: 'shipsys', custom: 'ship', groups: [
     { id: 'cfg-flight', view: 'config', title: 'FLIGHT', buttons: [
       { a: 'v_ifcs_vector_decoupling_toggle', label: 'Coupled', lit: 'coupled' },

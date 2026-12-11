@@ -123,7 +123,7 @@ async function load() {
 function strip(c) {
   const t = x => { const o = { ...x }; delete o.route; delete o.kb; if (o.items) o.items = o.items.map(t); return o; };
   const out = clone(c); delete out.grid;
-  for (const p of out.pages) { if (p.kind === 'ship') for (const v of Object.values(p.views)) v.tiles = v.tiles.map(t); else p.tiles = p.tiles.map(t); }
+  for (const p of out.pages) { if (p.kind === 'ship') for (const v of Object.values(p.views)) v.tiles = v.tiles.map(t); else if (p.tiles) p.tiles = p.tiles.map(t); }
   return out;
 }
 const dirty = () => JSON.stringify(C) !== SAVED;
@@ -133,7 +133,7 @@ function changed() { setStatus(); }
 
 // ---------- helpers ----------
 const P_ = () => C.pages.find(p => p.id === page) || C.pages[0];
-function tilesOf(p = P_()) { if (p.kind === 'ship') { if (view === 'status') return null; return p.views[view].tiles; } return p.tiles; }
+function tilesOf(p = P_()) { if (p.kind === 'haul' || p.kind === 'stash') return null; if (p.kind === 'ship') { if (view === 'status') return null; return p.views[view].tiles; } return p.tiles; }
 function curTile() { const ts = tilesOf(); return ts && sel !== null ? ts[sel] : null; }
 function themeVars(k) { const t = THEMES[k] || THEMES.DEFAULT, o = (C.themes || {})[k] || {}; const acc = o.acc || t.acc, acc2 = o.acc2 || t.acc2;
   const r = document.documentElement.style; r.setProperty('--acc', acc); r.setProperty('--acc2', acc2); }
@@ -167,7 +167,10 @@ function panelGridSize() {   // the button area on the Edge in pixels, from the 
 function renderCanvas() {
   const cv = $('canvas'), ts = tilesOf();
   themeVars($('prevTheme').value || 'DEFAULT');
-  if (!ts) { cv.style.width = '600px'; cv.style.height = '200px'; cv.innerHTML = `<div class="msg" style="margin:20px">The STATUS view (ship pictures and shields) is drawn by the panel itself and has no buttons to arrange. Its on/off switch is on the <b>Options</b> tab.</div>`; return; }
+  if (!ts) { cv.style.width = '600px'; cv.style.height = '200px'; cv.innerHTML = P_().kind === 'stash' ? `<div class="msg" style="margin:20px">The STASH page (refinery orders, ores, wanted minerals, blueprints) is drawn by the panel and has no buttons to arrange. Hide it on the <b>Page</b> tab.</div>`
+    : P_().kind === 'haul'
+    ? `<div class="msg" style="margin:20px">The HAULING page (route stops, open contracts, logbook) is drawn by the panel from the game log and has no buttons to arrange. Hide it on the <b>Page</b> tab, or switch the game-log reading off on the <b>Options</b> tab.</div>`
+    : `<div class="msg" style="margin:20px">The STATUS view (ship pictures and shields) is drawn by the panel itself and has no buttons to arrange. Its on/off switch is on the <b>Options</b> tab.</div>`; return; }
   const box = $('stage').getBoundingClientRect(), real = panelGridSize();
   const scale = Math.min((box.width - 4) / real.w, (box.height - 4) / real.h, 1.2);
   geo = { W: real.w * scale, Hh: real.h * scale }; geo.cw = geo.W / GRID.cols; geo.ch = geo.Hh / GRID.rows;
@@ -217,7 +220,7 @@ window.addEventListener('resize', () => renderCanvas());
 $('prevTheme').addEventListener('change', () => renderCanvas());
 
 // ---------- add / duplicate / delete ----------
-function addTile(t) { const ts = tilesOf(); if (!ts) return alert('Pick the Config, Diagnostics or Power view first.');
+function addTile(t) { const ts = tilesOf(); if (!ts) return alert(P_().kind === 'haul' || P_().kind === 'stash' ? 'This page is drawn by the panel and has no buttons.' : 'Pick the Config, Diagnostics or Power view first.');
   t.x = Math.min(cursorCell.x, GRID.cols - t.w); t.y = Math.min(cursorCell.y, GRID.rows - t.h); ts.push(t); sel = ts.length - 1; sub = null; tab = 'tile'; changed(); renderAll(); }
 $('aBtn').onclick = () => addTile({ t: 'btn', w: 3, h: 4, label: 'New button', icon: 'ping' });
 $('aLabel').onclick = () => addTile({ t: 'label', w: 8, h: 1, label: 'TITLE' });

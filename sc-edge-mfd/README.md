@@ -109,6 +109,79 @@ included** in this package: the first time, tap **GET MINING DATA** on the card,
 and keeps a small processed copy in `cache\mining-data.json`. The page shows which game version the data is from.
 Switch the card off in the customizer (side panel › Mining).
 
+## HAULING page (from the game log)
+
+Reads Star Citizen's own `Game.log` on your PC (nothing is sent anywhere, nothing in the game folder is changed):
+
+- **ROUTE:** every drop-off of your open contracts, grouped by place ("Deliver 7 SCU of Aluminum to Levski"), the place you are
+  at first, SCU still to go per stop. Lines tick off by themselves when the game marks them done. The game doesn't log part
+  deliveries, so you can tap a line to tick it yourself (dashed box = ticked by you; tap again to undo).
+- **CONTRACTS:** all open contracts and their objectives.
+- **LOGBOOK:** cargo sold and bought (SCU, commodity, aUEC; failed sales crossed out), rewards, shop purchases, finished /
+  failed contracts, blueprints, and **"refinery order ready at …"** notices. The top bar shows where you are and this
+  session's money: sold, spent, rewards, total.
+
+The first time, it reads your old logs (`logbackups`) once in the background; after that only what's new. Its memory is
+`cache\gamelog.json`. Commodity names come with the mining data: press **Update data** on the MINING page once.
+Switch it off, or skip the old logs, in the customizer's **Options** tab; hide the page on its **Page** tab.
+
+## STASH page (refinery orders, ores, wanted minerals, blueprints)
+
+Keeps what a mining logger would, on the Edge, with touch forms and a number pad:
+
+- **REFINERY:** tap **+ NEW REFINERY ORDER** at the refinery terminal and type what its screen shows: refinery, method,
+  each ore's SCU and quality, the time and the cost. A countdown runs; the order turns **READY** when the timer ends or when
+  the game log says "Refinery Work Order completed at <that station>". **COLLECTED → INTO STOCK** moves the ores into your stock.
+- **ORES:** what you hold, per station, with SCU and quality, and totals per mineral. Add what you already have with
+  **+ ADD ORE**; tap a line to change it. When the game log shows you **sold** an ore you hold, the page asks
+  **TAKE OFF STOCK** or **NOT FROM STOCK**: nothing changes until you choose.
+- **WANTED:** tap the minerals you are after; each shows the places it is most common (from the mining data).
+- **BLUEPRINTS:** every "Received Blueprint" from your game logs, newest first.
+
+Its memory is `cache\stash.json`. Hide the page in the customizer's **Page** tab. Prices and "best place to sell" are not
+included yet.
+
+**CRAFT (BLUEPRINTS):** each blueprint shows what it needs against your ORES stock (recipes come with the mining data:
+press Update data once). Tap one, pick how many and, for each material, which quality batch to use (or best quality
+first), then CRAFT: the materials come off your stock. UNDO LAST puts the last craft back.
+
+**SCAN (refinery terminal):** tap SCAN, then **DRAW BOX**: your **main monitor** freezes on a snapshot and you drag a box
+around the order with the mouse (Esc = cancel). The panel tells the two refinery screens apart by the words at the top:
+- a **new order** (setup screen) fills in a new order with its timer;
+- a **COMPLETED** order (green bar) fills in its yields as ore stock. Yields are in **cSCU**: 413 → 4.13 SCU. The rows are
+  checked against the YIELD total.
+
+The refinery's numbers are tiny, so each digit is matched against digit shapes the panel knows (`ocr-digits-seed.json`).
+When you correct a number and save, the panel remembers those shapes (`cache\ocr-digits.json`) and reads them better next
+time.
+
+**SCAN INVENTORY:**
+- Pick **ORES / GEMS** or **OTHER ITEMS**. Each has its own saved box.
+- Hover an item in the game so its tooltip shows, tap **DRAW BOX** once and box the tooltip's bottom bar
+  (`Gold | 644 | 0.051 SCU`).
+- After that, hover the next item and tap **CAPTURE**: no drawing.
+- Each line gets a **STACK** box set to 1 and already selected: press the number of boxes on the keypad
+  (3 boxes of 4 SCU = 12 SCU).
+
+**How scans work:**
+- **Nothing is saved until you check it and tap SAVE / ADD ALL.** Numbers it isn't sure of have an orange box.
+- All reading happens on this PC (tesseract.js, `vendor\tesseract`); nothing goes online.
+- The snapshot is deleted as soon as it has been read.
+- The game must be in borderless windowed mode (the default).
+
+**Fixing places:** tap a station's name (**MOVE ALL ▸**) to move everything listed there to another place, or tap one line
+and pick its place.
+
+**Blueprint info:**
+- Each blueprint says what it makes: Armor · Heavy · Arms, Ship weapon · Size 3 · Grade A · Military, and so on.
+- The craft screen shows the item's base stats (damage reduction and temperatures, DPS and fire rate, shield HP, power,
+  quantum speed…) and what they become with the quality of the batches you picked.
+- Under each material it shows how its quality changes the item (quality 0 → 1000).
+- The game data comes from the SC Wiki's scunpacked-data when you press Update data. That's about 60 MB once; only the
+  numbers shown are kept.
+
+Long lists and the scan forms scroll with a finger drag.
+
 ## Optional: Warchest button (MINING page)
 
 If you use **Elguapoes Warchest** (a separate Star Citizen mining tool), the Edge Board can show its window on the Edge.

@@ -122,7 +122,7 @@ function withRoute(t) {
 function layoutWithRoutes() {
   const pages = CUSTOM.pages.map(p => p.kind === 'ship'
     ? { ...p, views: Object.fromEntries(Object.entries(p.views).map(([k, v]) => [k, { tiles: v.tiles.map(withRoute) }])) }
-    : { ...p, tiles: p.tiles.map(withRoute) });
+    : p.tiles ? { ...p, tiles: p.tiles.map(withRoute) } : { ...p });
   return { grid: custom.GRID, pages, auto: CUSTOM.auto, side: CUSTOM.side, header: CUSTOM.header, options: CUSTOM.options, themes: CUSTOM.themes, display: CUSTOM.display };
 }
 // every game action with its in-game name and current key (for the customizer's action picker)
@@ -274,6 +274,57 @@ async function forwardTap(t) {
   await cdpSend('Input.dispatchMouseEvent', { type, x: Number(t.x), y: Number(t.y), button: 'left', buttons: t.type === 'up' ? 0 : 1, clickCount: 1, pointerType: 'mouse' });
 }
 
+// ---------- game-log reader for the HAULING page (gamelog.js): on/off in the customizer's Options ----------
+// ---------- SCAN: snapshot of the main monitor, you draw a box with the mouse (snip.ps1); the panel page reads it ----------
+const SCAN_PNG = path.join(HERE, 'cache', 'scan', 'last.png'), SCAN_BOXES = path.join(HERE, 'cache', 'scan', 'boxes.json');
+let scanBusy = false;
+try { fs.rmSync(SCAN_PNG, { force: true }); } catch { }   // nothing left over from before
+function runSnip(kind, mode) {
+  if (scanBusy) return Promise.resolve({ ok: false, message: 'A scan is already open on your main monitor' });
+  scanBusy = true;
+  let boxes = {}; try { boxes = JSON.parse(fs.readFileSync(SCAN_BOXES, 'utf8')); } catch { }
+  const title = kind === 'ore' ? 'Drag a box around the ore tooltip BAR only (Gold | 644 | 0.051 SCU)' : kind === 'item' ? 'Drag a box around the item name line in the tooltip'
+    : 'Drag a box around the refinery order (materials, time, cost)';
+  const last = Array.isArray(boxes[kind]) ? boxes[kind].join(',') : '';
+  // CAPTURE: read the saved box again, no window shown
+  if (mode === 'capture' && !last) { scanBusy = false; return Promise.resolve({ ok: false, message: 'No saved box yet: press DRAW first' }); }
+  const extra = mode === 'capture' ? ['-Rect', last] : [];
+  return new Promise(resolve => {
+    try { fs.mkdirSync(path.dirname(SCAN_PNG), { recursive: true }); fs.rmSync(SCAN_PNG, { force: true }); } catch { }
+    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', path.join(HERE, 'snip.ps1'), '-Out', SCAN_PNG, '-Last', last, '-Title', title, ...extra],
+      { timeout: 150000, windowsHide: true }, (err, stdout) => {
+        scanBusy = false;
+        let out; try { out = JSON.parse(String(stdout).trim().split(/\r?\n/).pop()); } catch { out = { ok: false, message: err ? err.message : 'no answer from the scan window' }; }
+        if (out.ok && Array.isArray(out.rect)) { boxes[kind] = out.rect; try { fs.writeFileSync(SCAN_BOXES, JSON.stringify(boxes)); } catch { } out.v = Date.now(); }
+        log('scan', kind, out.ok ? 'box ' + out.rect.join(',') : (out.cancelled ? 'cancelled' : out.message));
+        resolve(out);
+      });
+  });
+}
+
+const gamelog = require('./gamelog');
+const stash = require('./stash');
+stash.load(MOCK ? path.join(HERE, 'cache', 'stash-mock.json') : undefined, log);
+let RECIPES = null;   // blueprint recipes come with the mining data (Update data)
+stash.setRecipes(() => { if (!RECIPES) RECIPES = ((require('./mining').load() || {}).recipes) || {}; return RECIPES; });
+let glStarted = false, COMMOD = null;
+const glOn = () => !CUSTOM.options || CUSTOM.options.gameLog !== false;
+let glWasOn = false, glHist = null;
+function ensureGamelog(liveDir) {
+  const on = glOn();
+  // switched back on: read the current log again from the top (lines already read are skipped by their time)
+  if (on && !glWasOn && (glStarted || gameLog.pos > 0)) { gameLog.pos = 0; gameLog.partial = ''; gamelog.liveReset(); }
+  glWasOn = on;
+  if (glStarted && on && liveDir) { const h = CUSTOM.options.gameLogHistory !== false; if (h && glHist === false) gamelog.startBackfill(liveDir); glHist = h; }
+  if (glStarted || !on) return;
+  glStarted = true; glHist = CUSTOM.options.gameLogHistory !== false;
+  gamelog.start({ liveDir, history: CUSTOM.options.gameLogHistory !== false, file: MOCK ? path.join(HERE, 'cache', 'gamelog-mock.json') : undefined,
+    onChange: v => { state.log.gl = v; dirty = true; }, log });
+}
+// commodity codes -> names come with the mining data (Update mining data)
+const commodityName = g => { if (!COMMOD) COMMOD = ((require('./mining').load() || {}).commodities) || {}; return COMMOD[g] || null; };
+process.on('exit', () => { try { gamelog.flush(); } catch { } });
+
 // ---------- Game.log follower: things the telemetry feed doesn't send (helmet on/off) ----------
 // Helmet moves are logged as: <AttachmentReceived> Player[name] Attachment[<class>_<id>, <class>, <id>] ... Port[<port>]
 // Port[Armor_Helmet] = on your head; anything else (hand, helmethook_attach on the hip, ...) = off.
@@ -295,19 +346,23 @@ function parseLogLines(text) {
 function followGameLog() {
   const pick = pickChannel(); if (!pick) return;
   const f = path.join(SC_DIR, pick.ch, 'Game.log');
+  ensureGamelog(path.join(SC_DIR, pick.ch));
   let st; try { st = fs.statSync(f); } catch { return; }
   if (gameLog.file !== f || st.size < gameLog.pos) {           // new channel or the game started a fresh log
-    gameLog.file = f; gameLog.pos = 0; gameLog.partial = ''; state.log.helmet = null; dirty = true;
+    gameLog.file = f; gameLog.pos = 0; gameLog.partial = ''; state.log.helmet = null; dirty = true; gamelog.liveReset();
   }
   if (st.size === gameLog.pos) return;
   const fd = fs.openSync(f, 'r');
   try {
-    const len = Math.min(st.size - gameLog.pos, 64 << 20);
+    const len = Math.min(st.size - gameLog.pos, 8 << 20);   // 8 MB a pass: a huge log is caught up in small steps, the panel stays responsive
     const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, gameLog.pos); gameLog.pos += len;
     const text = gameLog.partial + buf.toString('utf8');
     const cut = text.lastIndexOf('\n');
     gameLog.partial = cut >= 0 ? text.slice(cut + 1) : text;
-    parseLogLines(cut >= 0 ? text.slice(0, cut) : '');
+    if (gameLog.partial.length > 1 << 20) gameLog.partial = '';   // a broken giant line is dropped
+    const body = cut >= 0 ? text.slice(0, cut) : '';
+    parseLogLines(body);
+    if (glStarted && glOn()) try { gamelog.feed(body); } catch (e) { log('gamelog error:', e.message); }
   } finally { fs.closeSync(fd); }
 }
 setInterval(() => { if (!MOCK) try { followGameLog(); } catch (e) { log('Game.log read error:', e.message); } }, 700);
@@ -436,6 +491,9 @@ function mockAction(a) {
 }
 function mockLoop() {
   state.connected = true; state.canTrigger = true; channel = 'MOCK';
+  // HAULING page preview: a made-up log (tests/fake), read fresh each start
+  try { const smp = path.join(HERE, 'tests', 'fake', 'gamelog-sample.log');
+    if (fs.existsSync(smp)) { try { fs.unlinkSync(path.join(HERE, 'cache', 'gamelog-mock.json')); } catch { } ensureGamelog(null); gamelog.feed(fs.readFileSync(smp, 'utf8')); } } catch (e) { log('mock gamelog:', e.message); }
   state.actions = JSON.parse(fs.readFileSync(path.join(HERE, 'mock-actions.json'))).map(a => a.action_name);
   setInterval(() => {
     mockT += 0.1; state.log.helmet = Math.floor(mockT / 6) % 2 ? 'off' : 'on';
@@ -515,6 +573,53 @@ const server = http.createServer(async (req, res) => {
       return res.end(buf);
     } catch { res.writeHead(404); return res.end(); }
   }
+  // text reader for the SCAN buttons: tesseract.js files from vendor/tesseract (fixed names only), the parser, the last crop
+  const vm = req.method === 'GET' && url.pathname.match(/^\/vendor\/tesseract\/(tesseract\.min\.js|worker\.min\.js|tesseract-core-simd-lstm\.wasm\.js|eng\.traineddata)$/);
+  if (vm) {
+    try { const buf = fs.readFileSync(path.join(HERE, 'vendor', 'tesseract', vm[1]));
+      res.writeHead(200, { 'content-type': vm[1].endsWith('.js') ? 'text/javascript; charset=utf-8' : 'application/octet-stream', 'cache-control': 'max-age=86400' }); return res.end(buf); }
+    catch { res.writeHead(404); return res.end(); }
+  }
+  // digit shapes for the refinery number reader: learned ones in cache/, else the seed shipped with the panel
+  if (req.method === 'GET' && url.pathname === '/ocr-digits.json') {
+    let buf = null; for (const f of [path.join(HERE, 'cache', 'ocr-digits.json'), path.join(HERE, 'ocr-digits-seed.json')]) { try { buf = fs.readFileSync(f); break; } catch { } }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(buf || '{}');
+  }
+  if (req.method === 'POST' && url.pathname === '/api/ocr-digits') {
+    if (req.headers['x-mfd'] !== '1') { res.writeHead(403); return res.end(); }
+    let body = ''; req.on('data', c => { body += c; if (body.length > 200000) req.destroy(); });
+    req.on('end', () => {
+      let ok = false;
+      try { const j = JSON.parse(body), out = {};
+        for (const [d, list] of Object.entries(j)) { if (!/^\d$/.test(d) || !Array.isArray(list)) continue;
+          out[d] = list.slice(-8).filter(v => Array.isArray(v) && v.length === 96 && v.every(n => typeof n === 'number' && n >= 0 && n <= 1)); }
+        if (!Object.values(out).some(l => l.length)) throw new Error('empty');   // never save an empty set over the learned shapes
+        fs.mkdirSync(path.join(HERE, 'cache'), { recursive: true });
+        const f = path.join(HERE, 'cache', 'ocr-digits.json'); fs.writeFileSync(f + '.tmp', JSON.stringify(out)); fs.renameSync(f + '.tmp', f); ok = true; } catch { }
+      res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok }));
+    });
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/ocr-parse.js') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end(fs.readFileSync(path.join(HERE, 'ocr-parse.js')));
+  }
+  if (req.method === 'GET' && url.pathname === '/scan/last.png') {
+    if (req.headers['x-mfd'] !== '1') { res.writeHead(403); return res.end(); }   // only the panel's own fetch (a web page can't send this header)
+    // read once, then deleted: a snapshot of your screen is never left lying around
+    try { const buf = fs.readFileSync(SCAN_PNG); fs.rmSync(SCAN_PNG, { force: true }); res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return res.end(buf); }
+    catch { res.writeHead(404); return res.end(); }
+  }
+  if (req.method === 'GET' && url.pathname === '/api/scan/boxes') {
+    let bx = {}; try { bx = JSON.parse(fs.readFileSync(SCAN_BOXES, 'utf8')); } catch { }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(Object.fromEntries(Object.keys(bx).map(k => [k, true]))));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/scan') {
+    let body = ''; req.on('data', d => { body += d; if (body.length > 500) req.destroy(); });
+    req.on('end', () => { let kind = 'refinery', mode = 'draw'; try { const j = JSON.parse(body || '{}'); kind = ['ore', 'item', 'refinery'].includes(j.kind) ? j.kind : j.kind === 'inventory' ? 'ore' : 'refinery'; mode = j.mode === 'capture' ? 'capture' : 'draw'; } catch { }
+      runSnip(kind, mode).then(out => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); }); });
+    return;
+  }
   if (req.method === 'GET' && url.pathname === '/shared.js') {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(fs.readFileSync(path.join(HERE, 'shared.js')));
@@ -564,9 +669,34 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/mining/update') {
     if (MINING_BUSY) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, message: 'already updating' })); }
     MINING_BUSY = true;
-    require('./mining').update().then(r => { log('mining data updated', r.version, r.ores, 'ores', r.locations, 'places'); return r; },
+    require('./mining').update().then(r => { COMMOD = null; RECIPES = null; log('mining data updated', r.version, r.ores, 'ores', r.locations, 'places'); return r; },
       e => { log('mining data update failed:', e.message); return { ok: false, message: e.message }; })
       .then(r => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(r)); }).finally(() => { MINING_BUSY = false; });
+    return;
+  }
+  // HAULING page data (contracts, stops, money, logbook) from the game log
+  if (req.method === 'GET' && url.pathname === '/api/gamelog') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    if (!glOn()) return res.end(JSON.stringify({ off: true }));
+    return res.end(JSON.stringify(gamelog.summary(commodityName)));
+  }
+  // STASH page: refinery orders, ores, wanted minerals (stash.js) plus what the game log knows
+  if (req.method === 'GET' && url.pathname === '/api/stash') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    const g = glOn() ? gamelog.summary(commodityName) : null;
+    return res.end(JSON.stringify({ ...stash.summary(g), blueprints: g ? g.bpList : [], here: g && g.here, gameLog: !!g }));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/stash') {
+    let body = ''; req.on('data', d => { body += d; if (body.length > 20000) req.destroy(); });
+    req.on('end', () => { let out; try { const j = JSON.parse(body || '{}'); out = stash.act(String(j.op || ''), j); } catch (e) { out = { ok: false, message: e.message }; }
+      if (out.ok) { state.log.st = (state.log.st || 0) + 1; dirty = true; }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); });
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/api/gamelog/tick') {   // tick a hauling line by hand (the game logs no partial deliveries)
+    let body = ''; req.on('data', d => { body += d; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => { let ok = false; try { const j = JSON.parse(body || '{}'); ok = gamelog.setManual(String(j.c || '').slice(0, 80), String(j.o || '').slice(0, 120), !!j.on); } catch { }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok })); });
     return;
   }
   if (req.method === 'GET' && url.pathname === '/api/custom') {

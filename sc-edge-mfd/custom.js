@@ -4,6 +4,7 @@
 const fs = require('fs'), path = require('path');
 
 const GRID = { cols: 24, rows: 16 };
+const SPECIAL = ['haul', 'stash'];   // pages the panel draws itself (no buttons)
 const BLOCKED = ['v_self_destruct', 'v_eject', 'v_emergency_exit'];
 const SIDE_CARDS = [['speed', 'Speed and heading'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['warnings', 'Warning lights'],
   ['weapons', 'Weapons (combat page)'], ['quantum', 'Quantum travel'], ['countermeasures', 'Countermeasures'], ['vitals', 'Vitals'],
@@ -16,7 +17,9 @@ const DEFAULT_AUTO = { ON_FOOT: 'foot', SEATED: 'flight', FLIGHT: 'flight', COMB
 const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: true, discordHideMembers: false, rail: true, railWidth: 112, sidePanel: true, sideWidth: 430, alwaysShow: false };
 const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['shipColors', 'Colour the panel to match the ship maker'], ['litAccent', 'Buttons that are on glow in the ship colour (off: green)'],
   ['shipPictures', 'Show ship pictures on SHIP > STATUS'], ['cursorSwap', 'Ctrl+Alt+E moves the mouse to/from the Edge'], ['keyLabels', 'Show the key on each button'],
-  ['standbyClock', 'Clock screen while waiting for the game']];
+  ['standbyClock', 'Clock screen while waiting for the game'],
+  ['gameLog', 'HAULING page: read the game log (contracts, deliveries, sales, refinery done, where you are)'],
+  ['gameLogHistory', 'HAULING page: also read your old game logs once, for the logbook history']];
 const BTN_KEYS = ['a', 'a2', 'app', 'appLabel', 'appIcon', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
 
 // ---------- defaults from layout.js ----------
@@ -29,6 +32,7 @@ function btn(b, x, y, w, h, style) {
 function defaultPages(PAGES) {
   return PAGES.map(p => {
     if (p.custom === 'ship') return { id: p.id, label: p.label, icon: p.icon, hidden: false, kind: 'ship', views: shipViews(p) };
+    if (SPECIAL.includes(p.custom)) return { id: p.id, label: p.label, icon: p.icon, hidden: false, kind: p.custom };   // drawn by the panel, no buttons
     const tiles = [], n = p.groups.length, bh = Math.max(2, Math.floor((GRID.rows - n) / n));
     let y = 0;
     for (const g of p.groups) {
@@ -112,9 +116,15 @@ function sanitize(c, PAGES) {
     const o = { id, label: str(p.label, 20) || id.toUpperCase(), icon: name(p.icon) || 'flight', hidden: p.hidden === true };
     if (p.kind === 'ship') { o.kind = 'ship'; const v = p.views || {}; o.views = {};
       for (const k of ['config', 'diag', 'power']) o.views[k] = { tiles: v[k] ? cleanTiles(v[k].tiles) : (d.pages.find(x => x.kind === 'ship') || { views: { [k]: { tiles: [] } } }).views[k].tiles }; }
+    else if (SPECIAL.includes(p.kind)) o.kind = p.kind;
     else { o.kind = 'grid'; o.tiles = cleanTiles(p.tiles); }
     return o;
   });
+  // pages added in a newer version appear in an older saved layout too (just before SHIP); hiding one is remembered
+  for (const dp of d.pages) if (SPECIAL.includes(dp.kind) && !out.pages.some(p => p.kind === dp.kind)) {
+    let id = dp.id; while (ids.has(id)) id += '_'; ids.add(id);
+    const at = out.pages.findIndex(p => p.kind === 'ship'); out.pages.splice(at < 0 ? out.pages.length : at, 0, { ...dp, id });
+  }
   if (!out.pages.some(p => !p.hidden)) out.pages[0].hidden = false;
   out.auto = {}; for (const [k] of STATES) { const v = c.auto && c.auto[k]; out.auto[k] = v === '' ? '' : (name(v) && out.pages.some(p => p.id === v) ? v : (out.pages.some(p => p.id === DEFAULT_AUTO[k]) ? DEFAULT_AUTO[k] : '')); }
   out.side = {}; for (const [k] of SIDE_CARDS) out.side[k] = !(c.side && c.side[k] === false);
@@ -151,7 +161,7 @@ function reset(dir) {   // back up, then remove: the defaults take over
 // every action the panel can press (for Set up keys)
 function actionsUsed(c) {
   const out = new Set(), add = t => { if (t.a) out.add(t.a); if (t.a2) out.add(t.a2); (t.items || []).forEach(add); };   // a2: a toggle's 'off' action needs a key too
-  for (const p of c.pages) { if (p.kind === 'ship') Object.values(p.views).forEach(v => v.tiles.forEach(add)); else p.tiles.forEach(add); }
+  for (const p of c.pages) { if (p.kind === 'ship') Object.values(p.views).forEach(v => v.tiles.forEach(add)); else (p.tiles || []).forEach(add); }
   return [...out].filter(a => !BLOCKED.includes(a));
 }
 module.exports = { GRID, BLOCKED, SIDE_CARDS, HEADER_ITEMS, OPTIONS, STATES, DEFAULT_AUTO, DEFAULT_DISPLAY, defaults, catalog, sanitize, load, save, reset, actionsUsed };
