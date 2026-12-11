@@ -43,11 +43,16 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
   - Today the "window" display mode (`display.mode` in `custom.js`, placed by `mfd-host.ps1`) is a frameless window
     pinned to the Edge.
   - Wanted: a choice of monitor, any size, a remembered position, and still never stealing focus from the game.
-  - It should also run on its own as a **companion app**, with no Edge Board needed:
-    - it starts with the game (or from its own shortcut) and closes when the game closes;
-    - it can be a tray icon or start menu entry;
-    - the Edge Board can still show the same window as one of its companion apps, the way the optional Warchest window
-      works.
+  - **The user decides how to use it.** Every piece is its own setting, offered as a choice in setup and changeable
+    later in the customizer, with no fixed bundle:
+    - **Where it shows:** on the Edge, in a window on any monitor (pick which), inside the Edge Board, or nowhere (Stream
+      Deck only).
+    - **How it starts:** by itself with the game (and closes with it), from its own shortcut / tray icon / Start menu
+      entry, or only when started by hand.
+    - **Companion app:** run on its own without the Edge Board, or as one of the Edge Board's companion apps (the way
+      the optional Warchest window works). Either is fine.
+    - **Stream Deck:** on or off, usable with or without the window.
+  - Any mix should work, e.g. a window on a second monitor plus Stream Deck keys, Stream Deck only, or the Edge only.
   - The page itself already scales to any size (it's plain HTML from `bridge.js` on `127.0.0.1:29430`), so this is mostly
     host-window work plus a setting in the customizer.
 - [ ] **Stream Deck export:** the customizer already exports the buttons as an iCUE widget (`icue-export.js`). Add an
@@ -56,6 +61,7 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
   - The keys can fire through the bridge's tap API, so key bindings stay in one place.
   - The keys can light up with the game's state, as the panel buttons do.
   - Bridge POSTs need the `x-mfd: 1` header. Keep it local-only.
+  - It must work with no panel window open at all (Stream Deck only) as well as next to the window or the Edge.
   - Prior art: SC Telemetry for Stream Deck (MIT) is worth a look; credit it in `NOTICE.md` if code is reused.
 - [ ] **Prices / best place to sell** for ores in stock. Check the data source's terms first (UEX or similar).
 - [ ] **Ship-mining ore bags:** nothing about them shows up in the logs we've seen. If you find a log line or telemetry
