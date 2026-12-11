@@ -26,6 +26,7 @@ Cloud Imperium Games.
 - [Game panels: make your own (or have an AI do it)](#game-panels-make-your-own-or-have-an-ai-do-it)
 - [Linux](#linux)
 - [Things you might worry about](#things-you-might-worry-about)
+- [Help wanted: what's left to do](#help-wanted-whats-left-to-do)
 - [Read the code yourself](#read-the-code-yourself)
 - [Uninstall](#uninstall)
 - [Credits and licences](#credits-and-licences)
@@ -268,6 +269,17 @@ game panels. Our widgets are normal iCUE widgets that you import yourself and ca
 Yes. The Edge Board, Discord Dock and Linux board are public domain (Unlicense): copy it, change it, sell it, no credit needed. The SC Edge MFD is GPL-3.0: change and share it freely, but keep shared versions open and keep the credits. Each project's README has a "change it yourself" section, and the
 code is commented in plain language so an AI can work on it too.
 </details>
+
+## Help wanted: what's left to do
+
+Pull requests are welcome. The open list for the Star Citizen panel is in
+**[sc-edge-mfd/TODO.md](sc-edge-mfd/TODO.md)**:
+- in-game tests (the snapshot box over the game, other screen resolutions, refinery digits we haven't seen yet);
+- unbuilt features (hauling load-order planner, naming storage boxes, sell prices);
+- smaller rough edges.
+
+It also lists the house rules: screen reading only pre-fills, nothing reads game servers, and everything stays local.
+Open an issue first if you want to claim something.
 
 ## Read the code yourself
 

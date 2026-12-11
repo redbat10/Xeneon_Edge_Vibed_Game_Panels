@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), { execFileSync } = require('ch
 const SRC = path.join(__dirname, '..');
 const OUT_ROOT = process.argv[2] || path.join(SRC, '..', 'SC-Edge-MFD-Share');
 const OUT = path.join(OUT_ROOT, 'SC-Edge-MFD');
-const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js', 'mining.js',
+const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js', 'mining.js', 'gamelog.js', 'stash.js', 'ocr-parse.js', 'ocr-digits-seed.json', 'snip.ps1', 'TODO.md',
   'mfd.html', 'editor.html', 'mock-actions.json', 'mfd-host.ps1', 'cursor-swap.ps1', 'cursor-swap.vbs', 'open-customizer.ps1', 'open-customizer.vbs',
   'launch-rsi-with-mfd.vbs', 'start-panel.vbs', 'start-panel.cmd', 'customizer.cmd', 'SETUP.cmd', 'setup.ps1',
   'README.md', 'HOW-IT-WORKS.md', 'LICENSE', 'COPYING-NOTICE.md', 'NOTICE.md',
@@ -16,6 +16,7 @@ const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.co
 fs.rmSync(OUT, { recursive: true, force: true });
 for (const f of FILES) cp(path.join(SRC, f), path.join(OUT, f));
 fs.cpSync(path.join(SRC, 'vendor', 'icuewidget-cli'), path.join(OUT, 'vendor', 'icuewidget-cli'), { recursive: true });
+fs.cpSync(path.join(SRC, 'vendor', 'tesseract'), path.join(OUT, 'vendor', 'tesseract'), { recursive: true });   // screen reading, all local
 // Node runtime: this exact node.exe and its licence
 const nodeDir = path.dirname(process.execPath);
 cp(process.execPath, path.join(OUT, 'runtime', 'node.exe'));

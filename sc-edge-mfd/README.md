@@ -204,6 +204,10 @@ Switch it on in Edge Board settings › Companion apps; the MINING page's Weapon
 It's all plain, readable source (JavaScript, HTML, PowerShell); nothing is compiled or hidden.
 Start with **HOW-IT-WORKS.md**. It is written so you, or an AI coding assistant, can find your way around.
 
+## Help wanted
+
+What's left to do, and the rules a change must keep, are in [TODO.md](TODO.md). Pull requests welcome.
+
 ## Licence
 
 Code: **GPL-3.0** (see `LICENSE` and `COPYING-NOTICE.md`): use it, change it and share it freely; if you share a changed version, keep it open and keep the credits. (Versions before 2026-12-09 were public domain.) Third-party parts and game art: see `NOTICE.md`.
