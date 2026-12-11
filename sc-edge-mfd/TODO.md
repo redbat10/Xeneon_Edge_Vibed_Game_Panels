@@ -38,6 +38,20 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
   - let the user pick "this is my 1/8 SCU gem box at Levski" from a drop-down, then move one item in, and the panel links
     the name to the container number;
   - see `Add Inventory Management Move` lines in `gamelog.js`.
+- [ ] **Windowed version for any monitor:** a normal window you can move and resize on a second monitor (or a tablet
+  browser on the same PC), for people without a XENEON EDGE.
+  - Today the "window" display mode (`display.mode` in `custom.js`, placed by `mfd-host.ps1`) is a frameless window
+    pinned to the Edge.
+  - Wanted: a choice of monitor, any size, a remembered position, and still never stealing focus from the game.
+  - The page itself already scales to any size (it's plain HTML from `bridge.js` on `127.0.0.1:29430`), so this is mostly
+    host-window work plus a setting in the customizer.
+- [ ] **Stream Deck export:** the customizer already exports the buttons as an iCUE widget (`icue-export.js`). Add an
+  export that makes a Stream Deck profile (or a small Stream Deck plugin), so each Stream Deck key presses the same
+  action through the bridge.
+  - The keys can fire through the bridge's tap API, so key bindings stay in one place.
+  - The keys can light up with the game's state, as the panel buttons do.
+  - Bridge POSTs need the `x-mfd: 1` header. Keep it local-only.
+  - Prior art: SC Telemetry for Stream Deck (MIT) is worth a look; credit it in `NOTICE.md` if code is reused.
 - [ ] **Prices / best place to sell** for ores in stock. Check the data source's terms first (UEX or similar).
 - [ ] **Ship-mining ore bags:** nothing about them shows up in the logs we've seen. If you find a log line or telemetry
   field for them, open an issue.

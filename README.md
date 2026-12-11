@@ -278,7 +278,8 @@ code is commented in plain language so an AI can work on it too.
 Pull requests are welcome. The open list for the Star Citizen panel is in
 **[sc-edge-mfd/TODO.md](sc-edge-mfd/TODO.md)**:
 - in-game tests (the snapshot box over the game, other screen resolutions, refinery digits we haven't seen yet);
-- unbuilt features (hauling load-order planner, naming storage boxes, sell prices);
+- unbuilt features (hauling load-order planner, a windowed version for any monitor, Stream Deck export, naming
+  storage boxes, sell prices);
 - smaller rough edges.
 
 It also lists the house rules: screen reading only pre-fills, nothing reads game servers, and everything stays local.
