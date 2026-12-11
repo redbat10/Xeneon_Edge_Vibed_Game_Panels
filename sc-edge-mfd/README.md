@@ -33,6 +33,27 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 **ON FOOT**
 ![On foot page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-foot.png)
 
+**HAULING › ROUTE**: your open contracts as stops, read from the game log. Tick off drop-offs; the earnings strip adds up the session.
+![Hauling route](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-route.png)
+
+**HAULING › LOGBOOK**: cargo sold and bought, with amounts.
+![Hauling logbook](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-log.png)
+
+**STASH › REFINERY**: refinery orders with a countdown; READY when the game log says the order is done.
+![Refinery orders](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-refinery.png)
+
+**STASH › ORES**: what you hold per station, with quality. MOVE ALL fixes a wrong station.
+![Ores per station](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-ores.png)
+
+**STASH › BLUEPRINTS**: your blueprints from the game logs, what each one is, and whether your stock can craft it.
+![Blueprints](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-blueprints.png)
+
+**CRAFT**: pick a quality batch per material. Each material shows how its quality changes the item, and STATS shows the base stats against yours.
+![Craft screen](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-craft.png)
+
+**SCAN**: a COMPLETED refinery order read from a screenshot (yields in cSCU, checked against the total). The orange line is one the reader isn't sure of; nothing is saved until you tap ADD ALL.
+![Scanned refinery order](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-scan-completed.png)
+
 **SHIP › Config**: rebuilds the in-game MFD's config screen.
 ![SHIP config page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-ship.png)
 

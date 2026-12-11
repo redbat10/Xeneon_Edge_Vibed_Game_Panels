@@ -80,7 +80,10 @@ controls), and the board makes room. Tap again and it goes back where it was. Wo
 
 **Star Citizen panel** (SC Edge MFD, shown with test data):
 ![SC Edge MFD](docs/images/sc/sc-ship-status.png)
-More pages (flight, mining, combat, salvage, on foot, customizer): [sc-edge-mfd/README.md › Screenshots](sc-edge-mfd/README.md#screenshots)
+**New: HAULING and STASH** (contracts from the game log, refinery orders, ores with quality, blueprints and crafting, screen scans):
+![Hauling route](docs/images/sc/sc-haul-route.png)
+![Craft screen](docs/images/sc/sc-craft.png)
+More pages (flight, mining, combat, salvage, on foot, hauling, stash, scans, customizer): [sc-edge-mfd/README.md › Screenshots](sc-edge-mfd/README.md#screenshots)
 
 **Our widgets inside iCUE**: clock and weather, CPU, GPU, System, Clock + Discord + Games, Discord + Games, and the button row.
 ![iCUE widgets](docs/images/icue-widgets.png)
