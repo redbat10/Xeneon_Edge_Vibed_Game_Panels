@@ -43,6 +43,11 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
   - Today the "window" display mode (`display.mode` in `custom.js`, placed by `mfd-host.ps1`) is a frameless window
     pinned to the Edge.
   - Wanted: a choice of monitor, any size, a remembered position, and still never stealing focus from the game.
+  - It should also run on its own as a **companion app**, with no Edge Board needed:
+    - it starts with the game (or from its own shortcut) and closes when the game closes;
+    - it can be a tray icon or start menu entry;
+    - the Edge Board can still show the same window as one of its companion apps, the way the optional Warchest window
+      works.
   - The page itself already scales to any size (it's plain HTML from `bridge.js` on `127.0.0.1:29430`), so this is mostly
     host-window work plus a setting in the customizer.
 - [ ] **Stream Deck export:** the customizer already exports the buttons as an iCUE widget (`icue-export.js`). Add an
