@@ -114,6 +114,51 @@ if (recs) {
 console.log(f4 ? f4 + ' FAILED (quality pick)' : 'quality pick passed'); if (f4) process.exitCode = 1;
 }
 
+// stage-2 review fixes (made-up recipes, no cache needed)
+{
+const st6 = require('../stash'); let f6 = 0; const ok6 = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) f6++; };
+const t6 = tmp + '6'; try { fs.unlinkSync(t6); } catch { } st6.load(t6);
+const wait = ms => { const e = Date.now() + ms; while (Date.now() < e) { } };
+// one refinery notice readies one order, also after that order is collected
+st6.act('addOrder', { station: 'Levski', ores: [{ name: 'Tin', scu: 1 }], mins: 120 }); st6.act('addOrder', { station: 'Levski', ores: [{ name: 'Tin', scu: 2 }], mins: 1200 });
+wait(5); const note = [{ k: 'refinery', x: 'Levski', t: new Date().toISOString() }]; wait(5);
+const a = st6.summary({ refinery: note }).orders.find(o => o.mins === 120);
+ok6(a.ready && st6.act('collect', { id: a.id }).ok && !st6.summary({ refinery: note }).orders.find(o => o.mins === 1200).ready, 'collected order keeps its notice: the next order is not readied early');
+// a material used by two parts is counted once
+const recs = Object.create(null);
+recs['two golds'] = { n: 'Two Golds', parts: [{ name: 'A', choose: 1, options: [{ name: 'Gold', amt: 5, unit: 'SCU', minQ: 0 }] }, { name: 'B', choose: 1, options: [{ name: 'Gold', amt: 5, unit: 'SCU', minQ: 500 }] }] };
+recs['big choose'] = { n: 'Big Choose', parts: [{ name: 'A', choose: 5, options: [{ name: 'Tin', amt: 1, unit: 'SCU', minQ: 0 }, { name: 'Iron', amt: 1, unit: 'SCU', minQ: 0 }] }] };
+recs['gem'] = { n: 'Gem', parts: [{ name: 'A', choose: 1, options: [{ name: 'Hadanite', amt: 1, unit: 'SCU', minQ: 0 }] }] };
+st6.setRecipes(() => recs);
+st6.act('addStock', { station: 'Levski', name: 'Gold', scu: 6, q: 600 });
+const gl6 = { bpList: [{ n: 'Two Golds', t: 'x' }, { n: 'constructor', t: 'x' }, { n: 'Big Choose', t: 'x' }] };
+let s6 = st6.summary(gl6);
+ok6(s6.bps[0].can === 0 && !st6.act('craft', { bp: 'Two Golds', count: 1 }).ok && st6.summary({}).totals.find(t => t.name === 'Gold').scu === 6, '6 SCU cannot fill two 5 SCU parts: refused, nothing taken');
+st6.act('addStock', { station: 'Levski', name: 'Gold', scu: 4, q: 100 });
+ok6(st6.summary(gl6).bps[0].can === 1 && st6.act('craft', { bp: 'Two Golds', count: 1 }).ok && !st6.summary({}).totals.find(t => t.name === 'Gold'), 'with 4 more: crafted once, all 10 SCU used');
+ok6(s6.bps[1].recipe === false && !st6.act('craft', { bp: 'constructor', count: 1 }).ok, "a blueprint called 'constructor' has no recipe");
+st6.act('addStock', { station: 'Levski', name: 'Tin', scu: 1 }); st6.act('addStock', { station: 'Levski', name: 'Iron', scu: 1 });
+ok6(st6.act('craft', { bp: 'Big Choose', count: 1 }).ok, 'choose larger than the options: uses all of them');
+// pieces and SCU are not mixed
+st6.act('addStock', { station: 'Levski', name: 'Hadanite', scu: 7, unit: 'pcs' });
+ok6(!st6.act('craft', { bp: 'Gem', count: 1 }).ok, 'pieces do not pay for SCU in a recipe');
+const sl6 = { k: 'sell', t: new Date(Date.now() + 9000).toISOString(), guid: 'h', what: 'Hadanite', scu: 3, auec: 1, shop: 'S' };
+ok6(st6.summary({ trades: [sl6] }).pending.length === 0, 'an SCU sale is not offered against pieces');
+st6.act('addStock', { station: 'Levski', name: 'Hadanite', scu: 5 });
+const pk6 = st6.summary({ trades: [sl6] }).pending[0].key; st6.act('sale', { key: pk6, take: true });
+const hd = st6.summary({}).stock.flatMap(p => p.items).filter(i => i.name === 'Hadanite');
+ok6(hd.find(i => i.unit === 'pcs').scu === 7 && hd.find(i => i.unit === 'SCU').scu === 2, 'a sale only takes SCU lines');
+ok6(/Refresh/.test(st6.act('sale', { key: 'gone|x|1', take: true }).message), 'a sale the bridge no longer knows asks for a refresh');
+// newest places first
+for (let i = 0; i < 18; i++) { st6.act('addStock', { station: 'P' + i, name: 'Tin', scu: 1 }); wait(2); }
+const stn = st6.summary({}).stations;
+ok6(stn[0] === 'P17' && stn.length === 16 && !stn.includes('P0'), 'place list: newest first');
+// a damaged list in the file is kept aside
+fs.writeFileSync(t6, JSON.stringify({ v: 1, orders: {}, stock: [] })); st6.load(t6, () => { });
+ok6(!fs.existsSync(t6) && st6.summary({}).orders.length === 0, 'orders that are not a list: file kept aside, page starts empty');
+console.log(f6 ? f6 + ' FAILED (stage-2 fixes)' : 'stage-2 fixes passed'); if (f6) process.exitCode = 1;
+}
+
 // approved inventory scan: all lines or none
 {
 const st5 = require('../stash'); let f5 = 0; const ok5 = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) f5++; };

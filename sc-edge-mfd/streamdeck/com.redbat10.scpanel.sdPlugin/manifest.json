@@ -1,0 +1,107 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "SC Panel",
+  "Version": "1.1.0.0",
+  "Author": "redbat10 (code by Claude)",
+  "Description": "Star Citizen panel buttons on your Stream Deck: each key presses the same action as the SC Edge MFD panel button and lights up with the game's state. Unofficial fan project, not affiliated with Cloud Imperium Games or Elgato.",
+  "URL": "https://github.com/redbat10/Xeneon_Edge_Vibed_Game_Panels",
+  "Icon": "imgs/plugin",
+  "CategoryIcon": "imgs/category",
+  "Category": "SC Panel",
+  "CodePath": "plugin.js",
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "UUID": "com.redbat10.scpanel",
+  "Actions": [
+    {
+      "UUID": "com.redbat10.scpanel.auto",
+      "Name": "Auto key",
+      "Tooltip": "Shows the panel page that fits what you're doing (on foot, flight, combat, mining...). Fill the deck with these; the last key flips pages.",
+      "Icon": "imgs/auto",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "imgs/key",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.redbat10.scpanel.button",
+      "Name": "Panel button",
+      "Tooltip": "One button of your SC panel (pick it in the key's settings)",
+      "Icon": "imgs/action",
+      "PropertyInspectorPath": "pi.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "imgs/key",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ],
+  "Profiles": [
+    {
+      "Name": "profiles/SC Panel (Virtual)",
+      "DeviceType": 11,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": true
+    },
+    {
+      "Name": "profiles/SC Panel (15 keys)",
+      "DeviceType": 0,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": true
+    },
+    {
+      "Name": "profiles/SC Panel (32 keys)",
+      "DeviceType": 2,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": true
+    },
+    {
+      "Name": "profiles/SC Panel (Mini)",
+      "DeviceType": 1,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": true
+    },
+    {
+      "Name": "profiles/SC Panel (Neo)",
+      "DeviceType": 9,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": true
+    },
+    {
+      "Name": "profiles/SC Panel (Plus)",
+      "DeviceType": 7,
+      "Readonly": false,
+      "DontAutoSwitchWhenInstalled": true,
+      "AutoInstall": true
+    }
+  ]
+}

@@ -76,7 +76,126 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 Nothing else to install: Node.js is included in `runtime\`. Needs Windows 10/11 and Google Chrome
 or Microsoft Edge (the browser draws the panel).
 
-## Two ways to show it
+### Star Citizen 5.0: live data and the passphrase
+
+Since 5.0 the game's live-data feed is locked with a **passphrase** that the game makes itself.
+
+**You don't need to type it.** The game saves it in your profile (`user\client\0\Profiles\default\attributes.xml`), and
+the panel reads it from there.
+- **If the panel says it isn't connected:** open **Options** once in the game. The passphrase is under *Game Telemetry
+  Passphrase*, and the game saves it when you leave the screen.
+- **After Regenerate** the panel picks up the new passphrase by itself, within a few seconds.
+- **If you need to set it by hand,** put it in `cache\passphrase.txt` in the panel folder.
+
+**What 5.0 sends:**
+- **Where you are:** system, then planet or station, while on foot. While seated in a ship the game only sends the
+  system.
+- **You:** health, oxygen, temperature, hunger and thirst.
+- **Your aUEC balance.**
+- **Game info:** FPS, ping and server FPS.
+- **Ship:** shields, hull, fuel and weapons, the same as before.
+
+**Buttons go straight to the game:** in 5.0 the game offers about 190 actions the panel can press directly, with no
+keybind needed.
+- 5.0 has a bug: after such an action, the **Windows mouse cursor shows over the game**.
+- The panel works around it by tapping **Escape twice after an emote** and **F after any other action**, in a few
+  milliseconds, and only while the game is the front window.
+- To switch the workaround off: customizer › options › *After an action sent straight to the game…*
+- To use your keybinds instead: switch off *Send actions straight to the game*.
+
+## Use it your way (no XENEON EDGE needed)
+
+SETUP.cmd asks how you want to use it, and you can change each part later in the customizer
+(**Display › How you use the panel**). Any mix works, and the defaults keep the Edge setup exactly as it was.
+
+| Choice | Options |
+|---|---|
+| Where it shows | on the XENEON EDGE · **a window on any monitor** (move and resize it like any window; it remembers the spot) · no window (Stream Deck keys only) |
+| What the window shows | the full panel with all its buttons (default) · information only (use the Stream Deck for the buttons) |
+| How it starts | with the game (the RSI Launcher shortcut; hides when the game closes) · from its own shortcut with a tray icon · only by hand (`start-panel.cmd`) |
+| Stream Deck | keys on or off, with or without a window |
+
+**The monitor window acts like a normal window.** Click it and it takes the keyboard (click back into the game to
+return). While you fill in a STASH or refinery form, picking a box gives it the keyboard by itself, so you can type:
+
+| Key | Does |
+|---|---|
+| 0-9 and the number pad, `.` | type into the picked box |
+| Tab or Num + | next box |
+| Backspace or Num - | delete a digit |
+| Enter | SAVE |
+| Esc | give the keyboard back to the game (the form stays open) |
+
+SAVE or CANCEL gives the keyboard back to the game. The XENEON EDGE itself never takes the keyboard.
+
+**Only one panel at a time talks to the Stream Deck.** If the Edge and the window are both open, the deck follows the
+window when "Where it shows" is a monitor, else the Edge.
+
+### Stream Deck keys
+
+The deck sets itself up like the Edge panel: it shows the page that fits what you're doing (On Foot, Flight,
+Combat, Mining, Salvage, Ship, plus STASH and HAULING with their tabs), every key lights up with the game's state
+in the ship maker's colours, and it follows the panel when you change pages.
+
+1. Install Elgato's free **Stream Deck** app (elgato.com, or `winget install --id Elgato.StreamDeck --exact`).
+   A real Stream Deck, Stream Deck Mobile or the **Virtual Stream Deck** all work. The Virtual Stream Deck is unlocked by
+   Elgato for owners of a Stream Deck, a XENEON EDGE or a few other Corsair devices (see Elgato's site).
+2. Copy the folder `streamdeck\com.redbat10.scpanel.sdPlugin` into
+   `%APPDATA%\Elgato\StreamDeck\Plugins\` and restart the Stream Deck app (SETUP.cmd offers to do this).
+3. Customizer › Display: tick **Stream Deck keys**.
+4. Pick the ready-made **SC Panel** profile for your deck (Virtual, 15 keys, 32 keys, Mini, Neo, Stream Deck +), or
+   drag **SC Panel › Auto key** onto as many keys as you like. Change the profile any way you want: you can also put
+   single **Panel button** keys anywhere.
+
+How the keys work:
+
+| Key | Does |
+|---|---|
+| Last Auto key (page key) | shows the page name. Tap = next page (like the panel's tabs). Hold = back to Auto (follow the game). Lit = Auto |
+| `Personal ▸`, `All Emotes ▸` ... | a group that doesn't fit: tap to open it, `◀ Back` to return |
+| `More ▸ 1/3` | the next keys when a folder has more than fit |
+| Spare keys | information only: Breathable / Not breathable, Oxygen, Health, Outside temperature |
+| In a STASH / refinery form | only CANCEL, DRAW BOX, CAPTURE, SAVE, Next box and a Keypad folder. The keypad opens by itself when a box is picked or after a scan. Places, methods and ores are picked on the panel |
+
+Buttons that need a hold on the panel (Power, Flight Ready) need a 0.6 s hold on the key too.
+
+**No Elgato app? SC Deck** shows the same keys in a window you click or touch: `node tools\deck-view.js --open`
+(`--cols 5 --rows 3` sets the size; SETUP.cmd can make a desktop shortcut). Only a physical Stream Deck needs
+Elgato's app.
+
+The keys talk only to the panel service on your own PC (127.0.0.1). It has to be running: it starts with the panel,
+or choose **No window (Stream Deck keys only)** to start just the service with the game. Keys show **PANEL OFF**
+when it isn't running and **KEYS OFF** when Stream Deck keys are switched off in the customizer.
+
+**Testers wanted:** the ready-made profiles for real 15-key, XL (32), Mini, Neo and Stream Deck + hardware were made
+without that hardware. If one doesn't import, please open an issue.
+
+#### Screenshots
+
+SC Deck with test data. Colours follow the ship's maker (Drake amber in the seat, cyan on foot).
+
+**15 keys on FLIGHT**: ship buttons with their live look, folder keys, info keys and the page key (bottom right).
+![15 keys on FLIGHT](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sd-flight.png)
+
+**15 keys on STASH**: the panel's STASH tabs and + NEW REFINERY ORDER.
+![15 keys on STASH](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sd-stash.png)
+
+**In a refinery form**: only the form's action keys.
+![In a refinery form](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sd-form.png)
+
+**Keypad**: opens by itself when a box is picked.
+![Keypad](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sd-keypad.png)
+
+**6 keys**: groups become folder keys, the page key stays last.
+![6 keys](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sd-6key.png)
+
+**32 keys**: the whole Flight page flat on one screen.
+![32 keys](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sd-32key.png)
+
+**Monitor window**: the full panel as a window on another monitor (1600 × 760).
+![Monitor window](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-window.png)
+
+## Two ways to show it on the Edge
 
 | | Window on the Edge | iCUE widget |
 |---|---|---|
@@ -120,8 +239,8 @@ On the MINING page (and whenever you're in mining or scan mode, on any page) the
 - **RS TABLE**: every ore's signature for 1 to 6 rocks, so you can match the number on your scanner at a glance
   (ores found where you are are marked ●).
 
-**Where you are:** tap the place name on the card and pick it. When the game starts sending your location in its
-telemetry (expected with 5.0), the card follows it by itself.
+**Where you are:** tap the place name on the card and pick it. 5.0's telemetry now sends your location; making the card
+follow it by itself is on the to-do list (`TODO.md`).
 
 **The data** comes from the Star Citizen Wiki's game-data dump (github.com/StarCitizenWiki/scunpacked-data), which is
 pulled from the game's own files every patch. It is Cloud Imperium's game data published by the Wiki, so it is **not

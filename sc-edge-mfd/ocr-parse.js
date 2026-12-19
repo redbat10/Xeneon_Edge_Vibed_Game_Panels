@@ -1,8 +1,8 @@
 // SC Edge MFD: reading the text of a screen crop (refinery order, inventory) into form values.
 // Used by the panel page (after tesseract.js reads the crop) and by tests in Node.
 //
-// The block marked "From Moody's SC Companion" is copied unchanged from refinery-ocr.js in
-// github.com/moodytechndev/sc-companion-releases, under its MIT licence:
+// The block marked "From Moody's SC Companion" is adapted from refinery-ocr.js in
+// github.com/moodytechndev/sc-companion-releases (not a verbatim copy: edited for this panel), under its MIT licence:
 //
 //   MIT License
 //   Copyright (c) 2026 Moody Technical Development Solutions
@@ -21,7 +21,7 @@
 (function (root) {
 'use strict';
 
-// ======================= From Moody's SC Companion (refinery-ocr.js), MIT; one line changed, marked CHANGED =======================
+// ======================= From Moody's SC Companion (refinery-ocr.js), MIT; edited for this panel (more ores, days, cost, guards; some edits marked CHANGED) =======================
 const REFINERY_METHODS = [
   'Cormack Method', 'Dinyx Solventation', 'Electrostarolysis', 'Ferron Exchange',
   'Gaskin Process', 'Kazen Winnowing', 'Pyrometric Chromalysis',
@@ -139,7 +139,7 @@ function extractMaterialRows(text, lowerText) {
 // often garbled ("TOTAL cosT", "TOTAL COST") and the unit comes out as "UEC" / "°C" /
 // "“=", so this takes the first number after the label and ignores whatever follows.
 function extractTotalCost(text) {
-  const m = String(text || '').match(/(?:t?otal|tal)\s*cos[t7l]?[^0-9\n]{0,6}(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![uU][eE][cC])/i);
+  const m = String(text || '').match(/(?:t?otal|tal)\s*cos[t7l]?[^0-9\n]{0,6}(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)/i);   // CHANGED: "1234UEC" read 123
   if (!m) return null;
   const v = parseFloat(m[1].replace(/,/g, ''));
   return Number.isFinite(v) && v >= 0 && v < 10000000 ? v : null;
@@ -179,8 +179,9 @@ function extractLocation(text, lowerText) {
 }
 
 // A running job's panel can sit beside the setup panel, and its "TIME REMAINING 58m 25s" is not the new job's
-// "PROCESSING TIME 1h 39m": lines about time remaining are left out when looking for the job's duration.
-const withoutRemaining = (text) => text.split('\n').filter(l => !/remain/i.test(l)).join('\n');
+// "PROCESSING TIME 1h 39m": "remaining" and the duration right after it are cut out before looking for the job's duration
+// (only that part: the reader can put both times on one line).
+const withoutRemaining = (text) => text.replace(/remain\w*[^a-z0-9\n]*(?:\d{1,3}\s*[dhms](?![a-z])[^a-z0-9\n]*)*/gi, ' ');
 
 function parseRefineryOcrText(text) {
   const lowerText = text.toLowerCase();
@@ -204,6 +205,7 @@ const lettersOf = (s) => s.replace(/[^a-zA-Z]/g, '').toLowerCase();
 
 function numberCandidates(rawToken) {
   const token = rawToken.replace(/[^A-Za-z0-9|!]/g, '');   // ";", ":", "'", "." … are noise, not digits
+  if (token.length > 8) return null;                      // CHANGED: no cell is that long; each "B" doubles the candidates
   if (!/\d/.test(token)) return null;                     // "o", "@", "®" are toggle-icon debris
   let cands = [''];
   for (const ch of token) {
@@ -226,7 +228,7 @@ function parseTableText(text) {
     const lineCompact = lettersOf(line);
     if (lineCompact.length < 3) continue;
     // CHANGED for SC Edge MFD: a whole name in the line wins over a partial match ("Taranite" was read as "Laranite")
-    const name = KNOWN_MATERIALS.find(n => lineCompact.includes(lettersOf(n))) || KNOWN_MATERIALS.find(n => fuzzyChunkIncludes(lineCompact, lettersOf(n)));
+    const name = findName(KNOWN_MATERIALS, line, lineCompact);   // CHANGED: short names only as whole words
     if (!name) continue;
     // Numbers start after the name. The row's leading icon can read as a digit ("4 IRON
     // (ORE) 521 …"), so start from the first real word; and when the name ends in
@@ -317,7 +319,7 @@ function finalizeTableRows(rows) {
 const OUTPUT_NAMES = KNOWN_MATERIALS.concat([
   'Aslarite', 'Aphorite', 'Dolivine', 'Janalite', 'Ouratite', 'Riccite', 'Savrilium', 'Torite',
   'Lindinium', 'Sadaryx', 'Feynmaline', 'Jaclium', 'Glacosite', 'Saldynium', 'Beradom',
-  'Hephaestanite', 'Quantanium', 'Construction Materials',
+  'Hephaestanite', 'Construction Materials',
 ]);
 
 function levenshtein(a, b) {
@@ -359,6 +361,17 @@ function flattenWords(data) {
 
 // ======================= end of Moody's code =======================
 
+// A material name in a line of text: a whole name wins over a partial one. Names of 5 letters or fewer ("Ice", "Tin",
+// "Iron", "Gold") must stand as a word of their own: with the letters squashed together they turn up inside other words
+// ("Medical Device" holds "ice", "Sentinel" holds "tin").
+function nameInLine(line, lc, n) {
+  const k = lettersOf(n);
+  return k.length <= 5 ? new RegExp('(?<![a-z])' + k + '(?![a-z])', 'i').test(line) : lc.includes(k);
+}
+function findName(list, line, lc) {
+  return list.find(n => nameInLine(line, lc, n)) || list.find(n => lettersOf(n).length > 5 && fuzzyChunkIncludes(lc, lettersOf(n)));
+}
+
 // ---- refinery order: the crop you drew around the order (materials table, time, cost, method)
 // The refinery screen shows QTY and YIELD in cSCU (hundredths of an SCU); the form wants the refined SCU you'll get.
 // The COMPLETED work order screen: "MATERIALS YIELDED (CSCU) | QUALITY | YIELD", two numbers per row. Yield is in cSCU.
@@ -366,8 +379,8 @@ function completedRows(text) {
   const rows = [];
   for (const raw of String(text || '').split('\n')) {
     const line = raw.trim(), lc = lettersOf(line); if (lc.length < 3) continue;
-    if (/yielded|quality|materials|work\s*order|results|storage|collect/i.test(line)) continue;
-    const name = KNOWN_MATERIALS.find(n => lc.includes(lettersOf(n))) || KNOWN_MATERIALS.find(n => fuzzyChunkIncludes(lc, lettersOf(n)));
+    if (/yielded|quality|work\s*order|results|storage|collect/i.test(line)) continue;   // not "materials": "Construction Materials" is a row
+    const name = findName(KNOWN_MATERIALS, line, lc);
     if (!name) continue;
     const nameEnd = Math.max(0, line.search(/[A-Za-z]{3}/));
     const close = line.indexOf(')', nameEnd), after = close >= 0 && !/\d/.test(line.slice(nameEnd, close)) ? line.slice(close + 1) : line.slice(nameEnd);
@@ -406,9 +419,9 @@ function readInventory(text, opts) {
   const lines = String(text || '').replace(/\r/g, '').split(/\n/).filter(l => !/volume|capacity|\u00b5scu|uscu/i.test(l));
   const toks = lines.flatMap(line => {
     const out = []; const lc = lettersOf(line);
-    let name = lc.length >= 3 ? (OUTPUT_NAMES.find(n => lc.includes(lettersOf(n))) || OUTPUT_NAMES.find(n => fuzzyChunkIncludes(lc, lettersOf(n)))) : null;
-    if (!name && opts.anyName) { const m = line.match(/^[^A-Za-z]*([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*)*)/); if (m && m[1].replace(/\s/g, '').length >= 3 && !/^(scu|cscu|q)$/i.test(m[1])) name = m[1].trim(); }
-    if (name) out.push({ name });
+    let name = lc.length >= 3 ? findName(OUTPUT_NAMES, line, lc) : null, any = false;
+    if (!name && opts.anyName) { const m = line.match(/^[^A-Za-z]*([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*)*)/); if (m && m[1].replace(/\s/g, '').length >= 3 && !/^(scu|cscu|q)$/i.test(m[1])) { name = m[1].trim(); any = true; } }
+    if (name) out.push({ name, any });
     const rest = name ? line.slice(Math.max(0, line.toLowerCase().indexOf(name.split(' ').pop().toLowerCase()) + name.split(' ').pop().length)) : line;
     for (const m of rest.matchAll(/(q\s*)?(\d+(?:[.,]\d+)?)\s*(x\b|c?scu)?/gi)) {
       const u = (m[3] || '').toLowerCase();
@@ -417,7 +430,8 @@ function readInventory(text, opts) {
     return out;
   });
   for (const t of toks) {
-    if (t.name) { const n = closestMaterialName(t.name) || t.name; const known = OUTPUT_NAMES.includes(n) || KNOWN_MATERIALS.includes(n);
+    // a name read as "any item" stays as read: no ore was found in it, so "Cold" must not become Gold
+    if (t.name) { const n = t.any ? t.name : (closestMaterialName(t.name) || t.name); const known = OUTPUT_NAMES.includes(n) || KNOWN_MATERIALS.includes(n);
       cur = { name: known ? n : t.name, amt: '', q: '', stack: '' }; items.push(cur); continue; }
     if (!cur || !Number.isFinite(t.num)) continue;
     if (t.unit === 'x') { if (cur.stack === '') cur.stack = t.num; continue; }
@@ -469,7 +483,11 @@ function readInventoryWords(data) {
     if (best && bestD < best.h * 10) best.parts.push(w);
   }
   const items = names.map(n => {
-    const t = n.name + '\n' + n.parts.sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0).map(w => w.text).join(' ');
+    // words within half a line height of each other are one row, read left to right (1 px of jitter must not put
+    // "cSCU" before "12"); each row on its own line, so a "µSCU" volume word only drops its own row
+    const rows = [];
+    for (const w of n.parts.sort((a, b) => a.y0 - b.y0)) { const r = rows[rows.length - 1]; if (r && w.y0 - r[0].y0 <= n.h * 0.5) r.push(w); else rows.push([w]); }
+    const t = n.name + '\n' + rows.map(r => r.sort((a, b) => a.x0 - b.x0).map(w => w.text).join(' ')).join('\n');
     const r = readInventory(t).items[0] || { name: n.name, amt: '', q: '', stack: '' };
     return { ...r, name: n.name };
   });

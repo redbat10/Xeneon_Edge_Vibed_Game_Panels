@@ -25,7 +25,8 @@ const TS_RE = /^<(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)>/;
 if (!isMainThread && workerData && workerData.gamelogWorker) {
   const G = new RegExp(MARK_RE.source, 'g');
   for (const f of workerData.files) {
-    let fd; try { fd = fs.openSync(f.path, 'r'); } catch { parentPort.postMessage({ type: 'file', name: f.name, size: f.size, key: null }); continue; }
+    // could not open (antivirus, lock, gone): an error, not "read", so it is tried again next start
+    let fd; try { fd = fs.openSync(f.path, 'r'); } catch (e) { parentPort.postMessage({ type: 'error', name: f.name, message: e.message }); continue; }
     try {
       const head = Buffer.alloc(400); fs.readSync(fd, head, 0, 400, 0);
       const km = /<(\d{4}-\d\d-\d\dT[\d:.]+Z)>/.exec(head.toString('latin1')); const key = km ? km[1] : null;
@@ -57,12 +58,13 @@ let FILE = path.join(__dirname, 'cache', 'gamelog.json');
 const CAP = { events: 600, trades: 600, moves: 5000, sessions: 80 };
 const ZERO = '00000000-0000-0000-0000-000000000000';
 function fresh() {
-  return { v: 2, owner: null, done: {}, last: {}, sessions: {}, cur: null, contracts: {}, events: [], trades: [], moves: [],
+  return { v: 2, owner: null, done: {}, last: {}, lastN: {}, sessions: {}, cur: null, contracts: {}, events: [], trades: [], moves: [],
     locNames: {}, here: null, zone: null, manual: {}, blueprints: {} };
 }
 let M = fresh(), version = 0, saveTimer = null, onChange = () => { }, logf = () => { };
 let backfill = { running: false, files: 0, doneFiles: 0, started: 0, finished: 0 };
-let liveQueue = [], liveBytes = 0, live = { key: null };
+let liveQueue = [], liveBytes = 0, live = { key: null }, qNeedKey = true;   // queue: live text while old logs are read; null = a reset
+const pass = new Map();   // per session, this reading: the saved last time and how many lines at exactly that time were read before
 let pendingLoc = null;                                   // a named station inventory request, waiting for its number
 
 function load() {
@@ -81,12 +83,15 @@ function changed() { version++; if (backfill.running) return; save(); onChange(v
 const clip = (s, n = 120) => String(s == null ? '' : s).slice(0, n);
 const pushCap = (arr, item, cap) => { arr.push(item); if (arr.length > cap) arr.splice(0, arr.length - cap); };
 const seenKey = new Set();                               // events already recorded (a restarted bridge re-reads the live log)
+const evKey = e => e.t + '|' + e.k + '|' + (e.x || '') + '|' + (e.n || '');
 function addEvent(e) {
-  const k = e.t + '|' + e.k + '|' + (e.x || '') + '|' + (e.n || '');
+  const k = evKey(e);
   if (seenKey.has(k)) return false; seenKey.add(k);
-  pushCap(M.events, e, CAP.events); return true;
+  M.events.push(e);
+  if (M.events.length > CAP.events) for (const x of M.events.splice(0, M.events.length - CAP.events)) seenKey.delete(evKey(x));   // keep the set small
+  return true;
 }
-function rebuildSeen() { seenKey.clear(); for (const e of M.events) seenKey.add(e.t + '|' + e.k + '|' + (e.x || '') + '|' + (e.n || '')); }
+function rebuildSeen() { seenKey.clear(); for (const e of M.events) seenKey.add(evKey(e)); }
 
 // "Deliver 0/7 SCU of Aluminum to Levski" -> parts the hauling page can use
 function objectiveParts(text) {
@@ -111,8 +116,13 @@ function contract(id, t, s) {
 function line(raw, key) {
   const tm = TS_RE.exec(raw); if (!tm) return;
   const t = tm[1];
-  if (key && M.last[key] && t < M.last[key]) return;     // already read (a restarted bridge re-reads the live log)
-  if (key) { M.last[key] = t; if (!M.sessions[key]) M.sessions[key] = { owner: null, spawn: null }; }
+  if (key) {
+    let p = pass.get(key); if (!p) pass.set(key, p = { t: M.last[key] || null, left: (M.last[key] && M.lastN[key]) || 0 });
+    if (M.last[key] && t < M.last[key]) return;            // already read (a restarted bridge re-reads the live log)
+    if (p.left > 0 && t === p.t) { p.left--; return; }       // lines at exactly the last time read: skip as many as were read
+    if (M.last[key] === t) M.lastN[key] = (M.lastN[key] || 0) + 1; else { M.last[key] = t; M.lastN[key] = 1; }
+    if (!M.sessions[key]) M.sessions[key] = { owner: null, spawn: null };
+  }
   const S = key ? M.sessions[key] : null;
   const me = M.owner;
   const player = (/Player ?\[([^\]]*)\]/.exec(raw) || [])[1];
@@ -125,7 +135,7 @@ function line(raw, key) {
     let x;
     if ((x = /^Contract (Accepted|Complete|Failed|Withdrawn):\s*(.+)$/.exec(body)) && mid) {
       const c = contract(mid, t, key); c.title = clip(x[2], 120);
-      if (x[1] === 'Accepted') { if (!c.end) addEvent({ t, k: 'accepted', x: c.title }); }
+      if (x[1] === 'Accepted') { if (!c.end && !c.acc) { c.acc = 1; addEvent({ t, k: 'accepted', x: c.title }); } }   // once, even if re-announced
       else { const end = { Complete: 'done', Failed: 'failed', Withdrawn: 'withdrawn' }[x[1]];
         if (!c.end || c.end === 'expired') { c.end = end; c.endT = t; }
         if (!c.ev) { c.ev = 1; addEvent({ t, k: c.end, x: c.title }); } }
@@ -146,8 +156,9 @@ function line(raw, key) {
       if (!M.blueprints[bk]) { M.blueprints[bk] = { n, t }; addEvent({ t, k: 'blueprint', x: n }); changed(); }
       return;
     }
-    if ((x = /^(Entering|Leaving) Armistice Zone/.exec(body))) { M.zone = Object.assign({}, M.zone, { armistice: x[1] === 'Entering', t }); return changed(); }
-    if ((x = /^Entered (.+?) Jurisdiction/.exec(body))) { M.zone = Object.assign({}, M.zone, { jur: clip(x[1], 50), t }); return changed(); }
+    const oldZone = M.zone && M.zone.t && t < M.zone.t;   // an old log never overwrites where you are now
+    if ((x = /^(Entering|Leaving) Armistice Zone/.exec(body))) { if (oldZone) return; M.zone = Object.assign({}, M.zone, { armistice: x[1] === 'Entering', t }); return changed(); }
+    if ((x = /^Entered (.+?) Jurisdiction/.exec(body))) { if (oldZone) return; M.zone = Object.assign({}, M.zone, { jur: clip(x[1], 50), t }); return changed(); }
     return;
   }
   let m;
@@ -191,24 +202,26 @@ function line(raw, key) {
     return;
   }
   if ((m = /<RequestLocationInventory>.*?requested inventory for Location\[([^\]]+)\]/.exec(raw))) {
-    if (!mine) return;
+    if (!mine || (M.here && M.here.t && t < M.here.t)) return;
     pendingLoc = { name: prettyPlace(m[1]), id: clip(m[1], 80), ms: Date.parse(t) };
     M.here = { name: pendingLoc.name, id: pendingLoc.id, t, num: M.here && M.here.num };
     return changed();
   }
   if ((m = /<Query Inventory>.*?Inventory\[\d+:Location:(\d+)\]/.exec(raw))) {
-    if (pendingLoc && Date.parse(t) - pendingLoc.ms < 5000) { M.locNames[m[1]] = pendingLoc.name; if (M.here) M.here.num = m[1]; pendingLoc = null; changed(); }
+    const dt = pendingLoc ? Date.parse(t) - pendingLoc.ms : -1;
+    if (pendingLoc && dt >= 0 && dt < 5000) { M.locNames[m[1]] = pendingLoc.name; if (M.here) M.here.num = m[1]; pendingLoc = null; changed(); }
     return;
   }
   if ((m = /<Update Inventory Location>.*?Location \[(\d+)\] -> \[(\d+)\]/.exec(raw))) {
-    if (!mine) return;
+    if (!mine || (M.here && M.here.t && t < M.here.t)) return;
     const n = m[2];
     M.here = n === '0' ? { name: null, num: '0', t, away: true } : { name: M.locNames[n] || null, num: n, t };
     return changed();
   }
   if ((m = /<AccountLoginCharacterStatus_Character>.*?\bgeid (\d+).*?\bname ([\w-]+)/.exec(raw))) {
     if (S) S.owner = m[2];
-    M.owner = m[2]; return;
+    if (!key || !M.cur || key >= M.cur) M.owner = m[2];   // an old log's character never replaces the current one
+    return;
   }
   if (raw.includes('OnClientSpawned')) { if (S && !S.spawn) S.spawn = t; return; }
   if ((m = /<Add Inventory Management Move>.*?Type\[(\w+)\] SourceInventory\[([^\]]*)\] TargetInventory\[([^\]]*)\] ItemClass\[([^\]]*)\]/.exec(raw))) {
@@ -219,9 +232,19 @@ function line(raw, key) {
 }
 
 // ---------------------------------------------------------------- live log (fed by bridge.js's follower)
-function liveReset() { live.key = null; }
+function liveReset() {
+  if (backfill.running) { liveQueue.push(null); qNeedKey = true; return; }   // in order with the queued text
+  live.key = null; pass.clear();                                            // the log is read again from its start
+}
 function feed(text) {
-  if (backfill.running) { liveQueue.push(text); liveBytes += text.length; while (liveBytes > 256e6 && liveQueue.length > 1) liveBytes -= liveQueue.shift().length; return; }
+  if (backfill.running) {   // keep only what will be used: the first stamped line (session key) and the marked lines
+    const keep = [];
+    for (const raw of text.split(/\r?\n/)) { if (qNeedKey && TS_RE.test(raw)) { keep.push(raw); qNeedKey = false; } else if (MARK_RE.test(raw)) keep.push(raw); }
+    if (!keep.length) return;
+    const s = keep.join('\n'); liveQueue.push(s); liveBytes += s.length;
+    while (liveBytes > 256e6 && liveQueue.length > 1) { const x = liveQueue.shift(); liveBytes -= x ? x.length : 0; }
+    return;
+  }
   for (const raw of text.split(/\r?\n/)) {
     if (!live.key) { const k = TS_RE.exec(raw); if (k) { live.key = k[1]; if (M.cur !== live.key) { M.cur = live.key; trimSessions(); changed(); } } }
     if (MARK_RE.test(raw)) line(raw, live.key);
@@ -229,7 +252,7 @@ function feed(text) {
 }
 function trimSessions() {
   const keys = Object.keys(M.sessions).sort();
-  for (const k of keys.slice(0, Math.max(0, keys.length - CAP.sessions))) { delete M.sessions[k]; delete M.last[k]; }
+  for (const k of keys.slice(0, Math.max(0, keys.length - CAP.sessions))) { delete M.sessions[k]; delete M.last[k]; delete M.lastN[k]; }
   // finished contracts are forgotten after 60 days, unfinished ones once their session is gone (the logbook keeps the history)
   const old = new Date(Date.now() - 60 * 864e5).toISOString();
   for (const [id, c] of Object.entries(M.contracts)) if ((c.end && (c.endT || c.t) < old) || (!c.end && !M.sessions[c.seen])) delete M.contracts[id];
@@ -252,12 +275,13 @@ function startBackfill(liveDir) {
     f.key = (/<(\d{4}-\d\d-\d\dT[\d:.]+Z)>/.exec(b.toString('latin1')) || [])[1] || ''; } catch { f.key = ''; } }
   files.sort((a, b) => (a.key || '').localeCompare(b.key || ''));
   backfill = { running: true, files: files.length, doneFiles: 0, started: Date.now(), finished: 0 };
+  qNeedKey = true; for (const k of [...pass.keys()]) if (k !== live.key) pass.delete(k);   // an old log may be read again from its start
   logf('gamelog: reading', files.length, 'old log(s) in the background');
   const w = new Worker(__filename, { workerData: { gamelogWorker: true, files } });
   w.on('message', msg => {
     if (msg.type === 'lines') { for (const l of msg.lines) line(l, msg.key); }
     else if (msg.type === 'file') { backfill.doneFiles++; M.done[msg.name] = msg.size; }
-    else if (msg.type === 'error') logf('gamelog: could not read', msg.name, msg.message);
+    else if (msg.type === 'error') { backfill.doneFiles++; logf('gamelog: could not read', msg.name, msg.message); }
     else if (msg.type === 'done') finish();
   });
   w.on('error', e => { logf('gamelog worker error:', e.message); finish(); });
@@ -266,7 +290,7 @@ function startBackfill(liveDir) {
     if (!backfill.running) return;
     backfill.running = false; backfill.finished = Date.now(); trimSessions();
     logf('gamelog: old logs read in', Math.round((Date.now() - backfill.started) / 1000), 's');
-    const q = liveQueue; liveQueue = []; liveBytes = 0; for (const t of q) feed(t);
+    const q = liveQueue; liveQueue = []; liveBytes = 0; for (const t of q) { if (t === null) liveReset(); else feed(t); }
     changed();
   }
 }

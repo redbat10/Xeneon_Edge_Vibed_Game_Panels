@@ -104,6 +104,9 @@ function comboFor(name) {
   return { combo: c, kb, mode: (a && a.mode) || '' };
 }
 function routeFor(name) {
+  // options default to on, so the switch is "send straight to the game": off = always the keybind when there is one
+  // (in 5.0, actions sent through the telemetry make the Windows cursor show over the game)
+  if (CUSTOM.options.sendToGame === false && comboFor(name)) return 'key';
   if (!KEYS_ONLY && state.actions.includes(name)) return 'api';
   if (comboFor(name)) return 'key';
   if (canTrigger && !state.connected) return 'api-later';
@@ -166,6 +169,23 @@ function press(name, phase, ms) {
   keyQueue = p.catch(() => { });
   return p;
 }
+// 5.0 bug: an action sent straight to the game (telemetry) makes the Windows cursor show over the game. A quick key tap
+// clears it (found by redbat10): Escape twice for emotes (right away, it doesn't stop the emote), F for everything else
+// (ship actions). Setting cursorFix, on unless switched off; only when the game is the front window.
+async function cursorFix(name) {
+  if (CUSTOM.options.cursorFix === false || MOCK) return;
+  try {
+    const emote = /^emote/i.test(name);
+    await new Promise(r => setTimeout(r, 8));
+    const s = getSender(); if (!s.ready) return;
+    const inFront = async () => KEY_TARGET === '*' || (await s.foreground()).toLowerCase().startsWith(KEY_TARGET);
+    if (!(await inFront())) { log('cursor fix skipped: game not in front'); return; }
+    // 8 ms after the action; emotes: Escape twice, each held 5 ms, 8 ms apart; ship actions: one F held 80 ms
+    if (emote) { const esc = keys.parseCombo('escape'); await s.tap(esc, 5, 1); await new Promise(r => setTimeout(r, 8)); if (await inFront()) await s.tap(esc, 5, 1); }   // second tap only if the game is still in front
+    else await s.tap(keys.parseCombo('f'), 80, 1);
+    log('cursor fix:', emote ? 'Escape x2' : 'F', 'after', name);
+  } catch { }
+}
 async function pressNow(name, phase, ms) {
   if (BLOCKED.has(name)) return { ok: false, status: 'BLOCKED_BY_PANEL' };
   const route = routeFor(name);
@@ -173,7 +193,9 @@ async function pressNow(name, phase, ms) {
     if (phase === 'down') { holding.set(name, { started: Date.now() }); return { ok: true, status: 'HOLDING' }; }
     let hold;
     if (phase === 'up') { const h = holding.get(name); holding.delete(name); hold = h ? Math.max(100, Date.now() - h.started) : undefined; }
-    return trigger(name, hold);
+    const out = await trigger(name, hold);
+    if (out.ok) await cursorFix(name);   // inside the press queue: the next button waits until the fix is done
+    return out;
   }
   if (route !== 'key') return { ok: false, status: 'NO_KEY', message: 'No key bound. Use Set up keys.' };
   const { combo, mode } = comboFor(name);
@@ -181,7 +203,8 @@ async function pressNow(name, phase, ms) {
   for (let i = 0; i < 40 && !s.ready; i++) await new Promise(r => setTimeout(r, 100));
   if (!s.ready) return { ok: false, status: 'KEY_SENDER_STARTING' };
   if (phase !== 'up' && KEY_TARGET !== '*') {
-    const fg = (await s.foreground()).toLowerCase();
+    let fg = (await s.foreground()).toLowerCase();
+    if (!fg.startsWith(KEY_TARGET) && fg === 'powershell') { s.send('G StarCitizen'); fg = (await s.foreground()).toLowerCase(); }   // our monitor window had the keyboard: give it to the game, then press
     if (!fg.startsWith(KEY_TARGET)) return { ok: false, status: 'GAME_NOT_IN_FRONT', message: 'Click into Star Citizen first (front window is ' + (fg || 'unknown') + ')' };
   }
   const wheel = combo.mouse === 'wu' || combo.mouse === 'wd';
@@ -229,7 +252,9 @@ async function checkGame() {
     const exe = await scExePath();
     const m = exe.match(/\\([^\\]+)\\Bin64\\StarCitizen\.exe$/i);
     runningChannel = m ? m[1] : null;
-    state.actions = []; schemaKey = ''; bindKey = ''; ensureSchema(); ensureBindings();
+    if (!state.connected) state.actions = [];   // keep a list the live stream already fetched (the bridge may start with the game already up)
+    schemaKey = ''; bindKey = ''; ensureSchema(); ensureBindings();
+    setTimeout(refreshActions, 3000);   // the stream may already be connected: fetch the game's action list again
   }
   log('Star Citizen', r ? 'started' + (runningChannel ? ' (' + runningChannel + ')' : '') : 'closed');
 }
@@ -267,7 +292,31 @@ function cdpConnect() {
   })().finally(() => { cdpConnecting = null; });
   return cdpConnecting;
 }
-async function cdpSend(method, params) { const ws = await cdpConnect(); ws.send(JSON.stringify({ id: ++cdpId, method, params })); }
+async function cdpSend(method, params) {
+  const msg = () => JSON.stringify({ id: ++cdpId, method, params });
+  try { const ws = await cdpConnect(); ws.send(msg()); }
+  catch (e) {   // the link to the panel page dropped (page reloaded, Chrome restarted): connect again once and resend, so the tap isn't lost
+    log('tap link lost, reconnecting:', e.message); try { cdp && cdp.close(); } catch { } cdp = null;
+    const ws = await cdpConnect(); ws.send(msg());
+  }
+}
+// ---------- monitors for the customizer's "Which monitor" list (asked from Windows, kept 30 s) ----------
+let screensCache = null, screensAt = 0;
+let screensRun = null;
+function listScreens() {
+  if (screensAt && Date.now() - screensAt < 30000) return Promise.resolve(screensCache || []);   // failures cached too: no pile-up of PowerShell runs
+  if (screensRun) return screensRun;
+  return screensRun = new Promise(resolve => {
+    execFile('powershell.exe', ['-NoProfile', '-Command', PS_SCREENS], { timeout: 15000, windowsHide: true }, (err, out) => {
+      let list = []; try { list = [].concat(JSON.parse(String(out).trim())).map(s => ({ name: String(s.name), w: +s.w, h: +s.h, primary: !!s.primary, edge: +s.w === 2560 && +s.h === 720 })); } catch { }
+      if (list.length) screensCache = list;
+      screensAt = Date.now(); screensRun = null;
+      resolve(list.length ? list : (screensCache || []));
+    });
+  });
+}
+const PS_SCREENS = "Add-Type -Name D -Namespace S -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v);'; try { [S.D]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}; Add-Type -AssemblyName System.Windows.Forms; ConvertTo-Json -Compress @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ name = $_.DeviceName; w = $_.Bounds.Width; h = $_.Bounds.Height; primary = $_.Primary } })";
+
 async function forwardTap(t) {
   const type = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[t.type];
   if (!type) return;
@@ -294,9 +343,11 @@ function runSnip(kind, mode) {
     execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', path.join(HERE, 'snip.ps1'), '-Out', SCAN_PNG, '-Last', last, '-Title', title, ...extra],
       { timeout: 150000, windowsHide: true }, (err, stdout) => {
         scanBusy = false;
-        let out; try { out = JSON.parse(String(stdout).trim().split(/\r?\n/).pop()); } catch { out = { ok: false, message: err ? err.message : 'no answer from the scan window' }; }
+        let out; try { out = JSON.parse(String(stdout).trim().split(/\r?\n/).pop()); } catch { out = null; }
+        if (!out || typeof out !== 'object' || (out.ok && !Array.isArray(out.rect))) out = { ok: false, message: err ? err.message : 'no answer from the scan window' };
         if (out.ok && Array.isArray(out.rect)) { boxes[kind] = out.rect; try { fs.writeFileSync(SCAN_BOXES, JSON.stringify(boxes)); } catch { } out.v = Date.now(); }
         log('scan', kind, out.ok ? 'box ' + out.rect.join(',') : (out.cancelled ? 'cancelled' : out.message));
+        if (out.ok) setTimeout(() => { try { if (fs.statSync(SCAN_PNG).mtimeMs <= out.v) fs.rmSync(SCAN_PNG, { force: true }); } catch { } }, 60000);   // never left on disk if the panel didn't fetch it
         resolve(out);
       });
   });
@@ -313,7 +364,7 @@ let glWasOn = false, glHist = null;
 function ensureGamelog(liveDir) {
   const on = glOn();
   // switched back on: read the current log again from the top (lines already read are skipped by their time)
-  if (on && !glWasOn && (glStarted || gameLog.pos > 0)) { gameLog.pos = 0; gameLog.partial = ''; gamelog.liveReset(); }
+  if (on && !glWasOn && (glStarted || gameLog.pos > 0)) { gameLog.pos = 0; gameLog.partial = ''; gameLog.dec = null; gamelog.liveReset(); }
   glWasOn = on;
   if (glStarted && on && liveDir) { const h = CUSTOM.options.gameLogHistory !== false; if (h && glHist === false) gamelog.startBackfill(liveDir); glHist = h; }
   if (glStarted || !on) return;
@@ -323,7 +374,7 @@ function ensureGamelog(liveDir) {
 }
 // commodity codes -> names come with the mining data (Update mining data)
 const commodityName = g => { if (!COMMOD) COMMOD = ((require('./mining').load() || {}).commodities) || {}; return COMMOD[g] || null; };
-process.on('exit', () => { try { gamelog.flush(); } catch { } });
+process.on('exit', () => { if (glStarted) try { gamelog.flush(); } catch { } });   // only after start() loaded the saved file, or an empty set would replace it
 
 // ---------- Game.log follower: things the telemetry feed doesn't send (helmet on/off) ----------
 // Helmet moves are logged as: <AttachmentReceived> Player[name] Attachment[<class>_<id>, <class>, <id>] ... Port[<port>]
@@ -349,14 +400,15 @@ function followGameLog() {
   ensureGamelog(path.join(SC_DIR, pick.ch));
   let st; try { st = fs.statSync(f); } catch { return; }
   if (gameLog.file !== f || st.size < gameLog.pos) {           // new channel or the game started a fresh log
-    gameLog.file = f; gameLog.pos = 0; gameLog.partial = ''; state.log.helmet = null; dirty = true; gamelog.liveReset();
+    gameLog.file = f; gameLog.pos = 0; gameLog.partial = ''; gameLog.dec = null; state.log.helmet = null; dirty = true; gamelog.liveReset();
   }
   if (st.size === gameLog.pos) return;
   const fd = fs.openSync(f, 'r');
   try {
     const len = Math.min(st.size - gameLog.pos, 8 << 20);   // 8 MB a pass: a huge log is caught up in small steps, the panel stays responsive
     const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, gameLog.pos); gameLog.pos += len;
-    const text = gameLog.partial + buf.toString('utf8');
+    if (!gameLog.dec) gameLog.dec = new (require('string_decoder').StringDecoder)('utf8');   // a letter cut at the 8 MB edge stays whole
+    const text = gameLog.partial + gameLog.dec.write(buf);
     const cut = text.lastIndexOf('\n');
     gameLog.partial = cut >= 0 ? text.slice(cut + 1) : text;
     if (gameLog.partial.length > 1 << 20) gameLog.partial = '';   // a broken giant line is dropped
@@ -440,18 +492,24 @@ function grpcCall(method, reqType, resType, reqObj, { stream = false, onMsg, tim
 const T = n => '.sc.game.telemetry.v1.' + n;
 
 let lastWhy = '';
+// the game's list of actions it can do itself (5.0 telemetry); fetched when the stream connects and again after a game start
+let actRetry = null;
+async function refreshActions() {
+  if (actRetry) { clearTimeout(actRetry); actRetry = null; }   // only one retry timer at a time
+  if (!schema || !canTrigger || state.actions.length || MOCK) return;
+  try {
+    const r = await grpcCall('ListTriggerableActions', T('ListTriggerableActionsRequest'), T('ListTriggerableActionsResponse'), {});
+    state.actions = (r && r.actions || []).map(a => a.action_name); dirty = true;
+    log('Game offers', state.actions.length, 'touch actions');
+    if (!state.actions.length && state.gameRunning) actRetry = setTimeout(refreshActions, 5000);   // empty list: the game isn't ready yet
+  } catch { if (state.gameRunning) actRetry = setTimeout(refreshActions, 5000); }   // game not ready yet: try again
+}
 async function streamLoop() {
   for (;;) {
     ensureSchema(); ensureBindings();
     if (schema) {
       try {
-        if (canTrigger && !state.actions.length) {
-          try {
-            const r = await grpcCall('ListTriggerableActions', T('ListTriggerableActionsRequest'), T('ListTriggerableActionsResponse'), {});
-            state.actions = (r && r.actions || []).map(a => a.action_name);
-            log('Game offers', state.actions.length, 'touch actions');
-          } catch (e) { /* game not up yet */ }
-        }
+        if (canTrigger && !state.actions.length) await refreshActions();
         await grpcCall('TelemetryStream', T('TelemetryStreamRequest'), T('TelemetryStreamResponse'), {}, {
           stream: true,
           onMsg: f => { if (!state.connected) { state.connected = true; dirty = true; log('Connected to Star Citizen telemetry'); } applyFrame(f); },
@@ -539,6 +597,8 @@ const phases = ['ON_FOOT', 'FLIGHT', 'QUANTUM_NAVIGATION', 'COMBAT', 'MINING', '
 
 // ---------- web server ----------
 const clients = new Set();
+let deckSurface = null;   // what the panel shows that the Stream Deck can tap (deck-relay.js)
+
 function publicState() {
   const lv = layoutVersion; return { ...state, channel, canTrigger: MOCK || canTrigger, layoutVersion: lv, stale: state.connected && Date.now() - state.lastFrameAt > 5000 };
 }
@@ -601,8 +661,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/ocr-parse.js') {
+    let buf; try { buf = fs.readFileSync(path.join(HERE, 'ocr-parse.js')); } catch { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-    return res.end(fs.readFileSync(path.join(HERE, 'ocr-parse.js')));
+    return res.end(buf);
   }
   if (req.method === 'GET' && url.pathname === '/scan/last.png') {
     if (req.headers['x-mfd'] !== '1') { res.writeHead(403); return res.end(); }   // only the panel's own fetch (a web page can't send this header)
@@ -620,9 +681,43 @@ const server = http.createServer(async (req, res) => {
       runSnip(kind, mode).then(out => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); }); });
     return;
   }
-  if (req.method === 'GET' && url.pathname === '/shared.js') {
+  if (req.method === 'GET' && ['/shared.js', '/flags.js', '/deck-relay.js'].includes(url.pathname)) {
+    let buf; try { buf = fs.readFileSync(path.join(HERE, url.pathname.slice(1))); } catch { res.writeHead(404); return res.end(); }   // a missing file (partial copy) must not leave the page waiting
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-    return res.end(fs.readFileSync(path.join(HERE, 'shared.js')));
+    return res.end(buf);
+  }
+  // Stream Deck relay: the panel says what can be tapped on it now; the deck's taps are passed back to the panel
+  if (req.method === 'POST' && (url.pathname === '/api/deck/surface' || url.pathname === '/api/deck/tap')) {
+    if (req.headers['x-mfd'] !== '1') { res.writeHead(403); return res.end(); }
+    let body = ''; req.on('data', c => { body += c; if (body.length > 200000) req.destroy(); });
+    req.on('end', () => {
+      let j = null; try { j = JSON.parse(body || '{}'); } catch { }
+      if (j && url.pathname === '/api/deck/surface') {
+        // Edge and window both open: the deck follows ONE panel: the window when "where" is monitor, else the Edge page
+        const now = Date.now(), s = { ...j, at: now }, cur = deckSurface && now - deckSurface.at < 8000 ? deckSurface : null;
+        const wantWin = CUSTOM.display.where === 'monitor', fits = x => !!x.win === wantWin;
+        if (!cur || cur.id === s.id || (fits(s) && !fits(cur))) deckSurface = s;
+      }
+      else if (j && !(deckSurface && Date.now() - deckSurface.at < 8000)) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"ok":false,"message":"no panel open"}'); }
+      else if (j) { const msg = 'event: decktap\ndata: ' + JSON.stringify({ to: deckSurface.id, i: j.i, label: j.label, page: j.page, next: j.next, prev: j.prev, auto: j.auto, nextBox: j.nextBox, seq: typeof j.seq === 'number' ? j.seq : undefined, key: typeof j.key === 'string' ? j.key.slice(0, 5) : undefined }) + '\n\n'; for (const r of clients) sse(r, msg); }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}');
+    });
+    return;
+  }
+  // Stream Deck plugin (streamdeck/): live flags, the button list, key pictures. Read-only; presses use /api/press like the panel.
+  if (req.method === 'GET' && url.pathname.startsWith('/api/deck')) {
+    if (req.headers['x-mfd'] !== '1') { res.writeHead(403); return res.end(); }   // only the plugin (a web page can't send this header)
+    try {
+      const deck = require('./deck');
+      if (url.pathname === '/api/deck') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ ...deck.feed(HERE, state, CUSTOM), enabled: CUSTOM.display.streamDeck === true, layoutVersion, surface: deckSurface && Date.now() - deckSurface.at < 8000 ? deckSurface : null })); }
+      if (url.pathname === '/api/deck/pages') { ensureBindings(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ pages: deck.pages(layoutWithRoutes()), layoutVersion })); }
+      if (url.pathname === '/api/deck/buttons') { ensureBindings(); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify(deck.buttons(layoutWithRoutes()))); }
+      if (url.pathname === '/api/deck/image') {
+        const q = { icon: (url.searchParams.get('icon') || '').slice(0, 60), label: (url.searchParams.get('label') || '').slice(0, 40), state: ['on', 'off', 'unknown', 'offline', 'good', 'warn', 'bad'].includes(url.searchParams.get('state')) ? url.searchParams.get('state') : 'unknown' };
+        res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' }); return res.end(deck.image(HERE, state, CUSTOM, q));
+      }
+    } catch (e) { log('deck error', e.message); res.writeHead(500); return res.end(); }
+    res.writeHead(404); return res.end();
   }
   if (req.method === 'GET' && url.pathname === '/icons.json') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -709,6 +804,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/api/actions') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     return res.end(JSON.stringify(listActions()));
+  }
+  if (req.method === 'GET' && url.pathname === '/api/screens') {    // the customizer's monitor list (name, size, main screen, the Edge)
+    if (req.headers['x-mfd'] !== '1') { res.writeHead(403); return res.end(); }   // asks Windows (a PowerShell run): only the customizer's own fetch
+    return listScreens().then(list => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(list)); });
   }
   if (req.method === 'GET' && url.pathname === '/api/display') {    // for the host window
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });

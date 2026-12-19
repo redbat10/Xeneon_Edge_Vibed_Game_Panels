@@ -24,7 +24,10 @@ function Done($obj) { [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress)
 function ParseBox($s) { if ($s -match '^\s*(\d+),(\d+),(\d+),(\d+)\s*$') { return New-Object System.Drawing.Rectangle ([int]$matches[1]), ([int]$matches[2]), ([int]$matches[3]), ([int]$matches[4]) } return $null }
 
 try {
+  # the monitor the game is on (a friend may play on a second monitor); main monitor when the game isn't found
   $scr = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $game = Get-Process -Name StarCitizen -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if ($game) { $scr = [System.Windows.Forms.Screen]::FromHandle($game.MainWindowHandle).Bounds }
   $shot = New-Object System.Drawing.Bitmap $scr.Width, $scr.Height
   $g = [System.Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen($scr.Location, [System.Drawing.Point]::Empty, $scr.Size); $g.Dispose()
 
@@ -74,6 +77,9 @@ try {
   $box = [System.Drawing.Rectangle]::Intersect($box, (New-Object System.Drawing.Rectangle 0, 0, $scr.Width, $scr.Height))
   if ($box.Width -lt 4 -or $box.Height -lt 4) { $shot.Dispose(); Done @{ ok = $false; message = 'The box is outside the screen' } }
   $Scale = [Math]::Max(1, [Math]::Min(4, $Scale))
+  # at most about 6 megapixels: a big box enlarged 2x is slow and heavy for the text reader
+  $px = [double]$box.Width * $box.Height
+  if ($px * $Scale * $Scale -gt 6e6) { $Scale = [Math]::Max(1, [Math]::Sqrt(6e6 / $px)) }
   $w = [int]($box.Width * $Scale); $h = [int]($box.Height * $Scale)
   $crop = New-Object System.Drawing.Bitmap $w, $h
   $g = [System.Drawing.Graphics]::FromImage($crop); $g.InterpolationMode = 'HighQualityBicubic'

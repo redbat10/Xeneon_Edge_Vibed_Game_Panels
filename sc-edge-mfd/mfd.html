@@ -213,7 +213,15 @@
   .frow { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; } .frow .nm { flex: 1; font-size: 15px; color: var(--hi); } .frow .x { border: 1px solid var(--bad); color: var(--bad); border-radius: 5px; padding: 8px 12px; }
   .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; } .pad div { border: 1px solid var(--line); border-radius: 6px; padding: 16px 0; text-align: center; font-size: 22px; color: var(--hi); background: #08121a; }
   .fbtns { display: flex; gap: 8px; order: -1; }   /* top of the column: the board's Undock/Leave sit in the bottom-right corner */ .fbtns div { flex: 1; text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 16px 0; font-size: 14px; font-weight: 700; letter-spacing: .14em; } .fbtns .go { border-color: var(--ok); color: var(--ok); } .fbtns .del { border-color: var(--bad); color: var(--bad); }
-  #main { min-height: 0; overflow: hidden; } #groups { overflow: hidden; }   /* the page never grows past the screen: long lists scroll inside */
+  #main { min-height: 0; overflow: hidden; } #groups { overflow: hidden; }
+  /* info window: nothing to tap. Forms and STASH show what you picked and typed; the keys for it are on the Stream Deck */
+  body.info #sform .pad, body.info #sform .fbtns, body.info #sform .x, body.info #sform .chip:not(.on), body.info #sform [data-fp],
+  body.info #groups .subtab:not(.on), body.info #groups [data-sf], body.info #groups [data-so] { display: none !important; }
+  body.info #sform .chip.on, body.info #groups .subtab.on { pointer-events: none; }
+  body.info.btnpage { grid-template-rows: auto minmax(0, 1fr); }
+  body.info.btnpage #main { grid-column: 2 / 4; grid-row: 1; padding-bottom: 0; } body.info.btnpage #groups { display: none; }
+  body.info.btnpage #side { grid-column: 2 / 4; grid-row: 2; display: block; columns: 380px; column-gap: 12px; border-left: 0; background: none; }
+  body.info.btnpage #side > * { break-inside: avoid; margin-bottom: 8px; }   /* the page never grows past the screen: long lists scroll inside */
   #sform .fscroll { overflow-y: auto; scrollbar-width: none; touch-action: none; padding-bottom: 30px; } #sform .fscroll::-webkit-scrollbar { display: none; }
   #sform .msg { color: var(--warn); font-size: 13px; min-height: 18px; }
   .fbtns .scanb { border-color: var(--acc); color: var(--acc); } .fbtns .scanb.busy { border-color: var(--acc2); color: var(--acc2); } .frow.unsure .fld { border-color: var(--warn); }
@@ -273,6 +281,8 @@
 <div id="sform"></div>
 
 <script src="/shared.js"></script>
+<script src="/flags.js"></script>
+<script src="/deck-relay.js" defer></script>
 <script>
 'use strict';
 fetch('/icons.json').then(r => r.json()).then(j => { SVGI = j; resolveAliases(); renderRail(); renderPage(); }).catch(() => { });
@@ -315,7 +325,10 @@ function renderRail() {
 function dragScroll(el, after) {
   let y0 = null, s0 = 0, pid = null;
   el._moved = false;
-  el.addEventListener('pointerdown', e => { y0 = e.clientY; s0 = el.scrollTop; pid = e.pointerId; el._moved = false; el._down = true; });
+  el.addEventListener('pointerdown', e => { y0 = e.clientY; s0 = el.scrollTop; pid = e.pointerId; el._moved = false; el._down = true;
+    // released outside the list (mouse, no drag yet): still end, or _down sticks and every redraw of the list waits forever
+    const off = ev => { if (ev.pointerId !== pid) return; removeEventListener('pointerup', off, true); removeEventListener('pointercancel', off, true); end(); };
+    addEventListener('pointerup', off, true); addEventListener('pointercancel', off, true); });
   el.addEventListener('pointermove', e => { if (y0 === null || e.pointerId !== pid) return; const dy = e.clientY - y0;
     if (!el._moved && Math.abs(dy) > 10) { el._moved = true; try { el.setPointerCapture(pid); } catch { } }
     if (el._moved) { el.scrollTop = s0 - dy; if (after) after(); } });
@@ -384,6 +397,8 @@ function curPage() { return LAYOUT.find(x => x.id === page && !x.hidden) || LAYO
 function renderPage() {
   const p = curPage(); if (!p) return;
   page = p.id; $('pageName').textContent = p.label;
+  const bp = !['haul', 'stash'].includes(p.kind) && !mineView;   // a page of button tiles (the info window hides those)
+  if (document.body.classList.contains('btnpage') !== bp) { document.body.classList.toggle('btnpage', bp); if (IN_WINDOW) applyDisplay(DISPLAY); }
   if (mineView) { renderMineView(); return; }
   if (openFolder && openFolder.page === p.id && openFolder.view === (p.kind === 'ship' ? shipView : '')) {
     const t = pageTiles(p)[openFolder.i]; if (t && t.t === 'folder') { renderFolder(p, t, openFolder.i); return; }
@@ -599,35 +614,7 @@ function paintTemps() {
 }
 
 // ---------------- status → lit flags ----------------
-function flags() {
-  const v = S.vehicle && S.vehicle.state || {}, fl = v.flight || {}, st = fl.state || {}, set = fl.settings || {}, pw = v.power || {}, w = S.weapons || {};
-  const mm = E(v.master_mode && v.master_mode.mode, 'VEHICLE_MASTER_MODE_');
-  const qt = E(v.quantum_travel && v.quantum_travel.state, 'QUANTUM_TRAVEL_STATE_');
-  return {
-    gear: /DEPLOY/.test(st.gear || ''), vtol: /DEPLOY/.test(st.vtol || ''), lights: !!v.lights_enabled,
-    pwr: !!pw.powerplants, pwrEng: !!pw.engines, pwrShd: !!(pw.shield_generators || pw.shield_emitters), pwrWpn: !!pw.weapons,
-    modeNav: mm === 'NAVIGATION', modeScm: mm === 'SCM', qt: qt === 'ALIGNING' || qt === 'TRAVELING',
-    decoupled: set.ifcs_coupled ? !set.ifcs_coupled.active : false, esp: !!(set.ifcs_esp && set.ifcs_esp.active),
-    gsafe: !!(set.ifcs_g_safe && set.ifcs_g_safe.active), prox: !!(set.ifcs_proximity_assist && set.ifcs_proximity_assist.active),
-    locked: /LOCKED$/.test(v.doors && v.doors.lock_state || '') && !/UNLOCKED/.test(v.doors.lock_state),
-    lockKnown: /(UN)?LOCKED$/.test(v.doors && v.doors.lock_state || ''),
-    doorsOpen: /OPENED$/.test(v.doors && v.doors.open_state || ''), doorsKnown: /(OPENED|CLOSED)$/.test(v.doors && v.doors.open_state || ''),
-    gimbalLocked: !!(w.settings && w.settings.gimbals_locked), stagger: !!(w.settings && w.settings.staggered_fire),
-    helmet: !!(S.log && S.log.helmet === 'on'),
-    limiter: !!(set.ifcs_speed_limiter && set.ifcs_speed_limiter.active),
-    gcomp: !!(set.ifcs_gravity_compensation && set.ifcs_gravity_compensation.active),
-    wind: !!(set.ifcs_wind_compensation && set.ifcs_wind_compensation.active),
-    coupled: set.ifcs_coupled ? !!set.ifcs_coupled.active : false,
-    cruise: !!(set.ifcs_cruise_mode && set.ifcs_cruise_mode.active), cruiseAvail: set.ifcs_cruise_mode ? set.ifcs_cruise_mode.enabled !== false && Object.keys(set.ifcs_cruise_mode).length > 0 : undefined,
-    landAssist: !!(set.ifcs_proximity_assist_landing && set.ifcs_proximity_assist_landing.active),
-    stability: !!(set.ifcs_stability && set.ifcs_stability.active), spacebrake: !!set.ifcs_spacebreak_enables_boost,
-    coursePred: !!set.course_prediction, hudLabels: !!set.advanced_hud_labels,
-    advHud: !!(set.advanced_hud_enabled_scm || set.advanced_hud_enabled_nav), nightVis: !!set.flight_light_amplification || !!(S.turret && S.turret.light_amplification),
-    precLines: !!(w.settings && w.settings.precision_lines), fadePips: !!(w.settings && w.settings.use_fading_pips), lagPips: !!(w.settings && w.settings.use_lag_pips),
-    singlePip: !!(w.settings && w.settings.use_single_pips), magnified: !!(w.settings && w.settings.magnified_ui), fallbackConv: !!(w.settings && w.settings.fallback_convergence_distance),
-    pwrCool: !!pw.coolers, pwrLife: !!pw.life_support, pwrSens: !!pw.sensors, pwrGrav: !!pw.gravity_generators,
-  };
-}
+function flags() { return scFlags(S); }   // flags.js (shared with the Stream Deck feed)
 function updateLit() {
   const f = flags(), p = curPage(); if (!p) return;
   $('groups').querySelectorAll('.tlabel[data-lit]').forEach(c => c.classList.toggle('on', !!(c.dataset.lit && f[c.dataset.lit])));
@@ -733,7 +720,8 @@ function renderMineView() {
   }
   setGroups(h); curTiles = [];
 }
-// taps on the mining card / views (the side panel is rebuilt often, so listen on the containers)
+// taps on the mining card / views (the side panel is rebuilt often, so listen on the containers); on lift, like STASH/HAULING:
+// acting on press redrew the page, and the same lift then tapped whatever STASH/HAULING drew under the finger
 function mineTap(e) {
   const el = e.target.closest('[data-mine]'); if (!el) return; e.preventDefault();
   const a = el.dataset.mine;
@@ -747,8 +735,8 @@ function mineTap(e) {
 function sideFade() { const s = $('side'); if (!s) return; s.classList.toggle('fadeUp', s.scrollTop > 2); s.classList.toggle('fadeDn', s.scrollTop + s.clientHeight < s.scrollHeight - 2); }
 function wireSide() { const s = $('side'); if (!s || s._wired) return; s._wired = true; dragScroll(s, sideFade);
   s.addEventListener('pointerup', e => { if (!s._moved) mineTap(e); }); setInterval(sideFade, 1000); }
-document.addEventListener('DOMContentLoaded', () => { $('groups') && $('groups').addEventListener('pointerdown', mineTap); wireSide(); loadMine(); });
-if (document.readyState !== 'loading') { $('groups').addEventListener('pointerdown', mineTap); wireSide(); loadMine(); }
+document.addEventListener('DOMContentLoaded', () => { $('groups') && $('groups').addEventListener('pointerup', mineTap); wireSide(); loadMine(); });
+if (document.readyState !== 'loading') { $('groups').addEventListener('pointerup', mineTap); wireSide(); loadMine(); }
 
 // ---------------- HAULING page: route stops, open contracts and a logbook, from the game log (gamelog.js) ----------------
 // The game writes each hauling drop-off ("Deliver 0/7 SCU of Aluminum to Levski") and marks it done when you deliver it all;
@@ -757,12 +745,16 @@ if (document.readyState !== 'loading') { $('groups').addEventListener('pointerdo
 var GL = null, glVer = -1, glBusy = false, glAt = 0, haulView = localStorage.getItem('mfd.haulView') || 'route', logPage = 0;
 async function loadGL() {
   if (glBusy) return; glBusy = true; glAt = Date.now();
-  try { const r = await fetch('/api/gamelog', { cache: 'no-store' }); if (r.ok) GL = gameText(await r.json()); } catch { }
+  let ok = false;
+  try { const r = await fetch('/api/gamelog', { cache: 'no-store' }); if (r.ok) { GL = gameText(await r.json()); ok = true; } } catch { }
   glBusy = false;
+  // the service isn't ready (or said no): ask again in 3 s while HAULING is showing, or it stays on "Reading the game log…"
+  if (!ok) setTimeout(() => { const q = curPage(); if (q && q.kind === 'haul' && !glBusy) loadGL(); }, 3000);
   const p = curPage(); if (p && p.kind === 'haul' && !mineView) renderPage();
 }
 function glCheck() {   // each update: fetch the page data again only when the log said something new (at most once a second)
-  const v = S.log && S.log.gl; if (v === undefined || v === glVer || Date.now() - glAt < 1000) return;
+  const v = S.log && S.log.gl; if (v === undefined || v === glVer || glBusy || Date.now() - glAt < 1000) return;   // busy: a newer log is fetched on a later update
+  const p = curPage(); if (!p || p.kind !== 'haul') return;   // only HAULING shows it: other pages leave it stale, the first update there loads it
   glVer = v; loadGL();
 }
 const shopNice = s => String(s || '').replace(/^SCShop_/i, '').replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
@@ -776,9 +768,11 @@ function when(t) {
 function setScrollGroups(html, redo) {
   const old = $('groups').querySelector('.haul');
   if (old && old._down) { old._redo = redo; return; }
+  if (old && old._src === html) return;   // nothing changed (STASH redraws every 30 s for its timers): keep the DOM
   const top = old ? old.scrollTop : 0, key = old ? old.dataset.k : '';
   setGroups(html);
   const el = $('groups').querySelector('.haul'); if (!el) return;
+  el._src = html;
   if (el.dataset.k === key) el.scrollTop = top;
   dragScroll(el);
 }
@@ -787,7 +781,7 @@ function renderHaul() {
   const views = [['route', 'ROUTE'], ['contracts', 'CONTRACTS'], ['log', 'LOGBOOK']];
   if (!views.some(v => v[0] === haulView)) haulView = 'route';
   $('pageName').textContent = 'HAULING › ' + views.find(v => v[0] === haulView)[1];
-  setScrollGroups(`<div class="subtabs">${views.map(([v, l]) => `<div class="subtab${v === haulView ? ' on' : ''}" data-hv="${v}">${l}</div>`).join('')}</div><div class="haul" data-k="h-${haulView}">${haulBody()}</div>`, renderHaul);
+  setScrollGroups(`<div class="subtabs">${views.map(([v, l]) => `<div class="subtab${v === haulView ? ' on' : ''}" data-hv="${v}">${l}</div>`).join('')}</div><div class="haul" data-k="h-${haulView}">${haulBody()}</div>`, renderPage);   // redo = renderPage: the page may have switched meanwhile
   curTiles = [];
   if (!GL && !glBusy && Date.now() - glAt > 3000) loadGL();   // a failing service is asked again at most every 3 s
 }
@@ -856,7 +850,7 @@ async function loadST() {
 }
 function stCheck() {   // reload when the stash changed or the game log said something new; every 30 s for the timers
   const v = (S.log && S.log.st || 0) + '|' + (S.log && S.log.gl || 0), p = curPage(), on = p && p.kind === 'stash';
-  if (!on || Date.now() - stAt < 1000) return;
+  if (!on || stBusy || Date.now() - stAt < 1000) return;   // busy: a newer version is fetched on a later check
   if (v !== stVer || Date.now() - stAt > 30000) { stVer = v; loadST(); }
 }
 const hm = m => m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' m' : m + ' m';
@@ -872,7 +866,7 @@ function renderStash() {
   const views = [['refinery', 'REFINERY'], ['ores', 'ORES'], ['wanted', 'WANTED'], ['bp', 'BLUEPRINTS']];
   if (!views.some(v => v[0] === stashView)) stashView = 'refinery';
   $('pageName').textContent = 'STASH › ' + views.find(v => v[0] === stashView)[1];
-  setScrollGroups(`<div class="subtabs">${views.map(([v, l]) => `<div class="subtab${v === stashView ? ' on' : ''}" data-sv="${v}">${l}</div>`).join('')}</div><div class="haul" data-k="s-${stashView}">${stashBody()}</div>`, renderStash);
+  setScrollGroups(`<div class="subtabs">${views.map(([v, l]) => `<div class="subtab${v === stashView ? ' on' : ''}" data-sv="${v}">${l}</div>`).join('')}</div><div class="haul" data-k="s-${stashView}">${stashBody()}</div>`, renderPage);
   curTiles = [];
   if (!ST && !stBusy && Date.now() - stAt > 3000) loadST();
 }
@@ -1001,7 +995,7 @@ function drawForm() {
     ${f.kind === 'scan' ? `<h5>WHAT YOU ARE SCANNING</h5><div class="chips">${[['ore', 'ORES / GEMS'], ['item', 'OTHER ITEMS']].map(([v, l]) => `<div class="chip${f.sub === v ? ' on' : ''}" data-fsub="${v}">${l}${f.boxes && f.boxes[v] ? ' · box saved' : ''}</div>`).join('')}</div>` : ''}
     <h5>${f.kind === 'order' ? 'REFINERY' : 'WHERE IT IS'}</h5><div class="chips">${stations.map(s => `<div class="chip${s === f.station ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`).join('')}</div>
     ${f.kind === 'order' ? `<h5>METHOD (OPTIONAL)</h5><div class="chips">${((ST && ST.methods) || []).map(m => `<div class="chip${m === f.method ? ' on' : ''}" data-fm="${esc(m)}">${esc(m)}</div>`).join('')}</div>` : ''}`;
-  const rows = f.ores.map((o, i) => `<div class="frow${o.unsure ? ' unsure' : ''}"><span class="nm">${esc(o.name)}</span>${fld('scu' + i, (o.unit || unitOf(o.name)) === 'pcs' ? 'PCS' : 'SCU', 110)}${fld('q' + i, 'QUALITY', 120)}${f.kind === 'scan' || f.kind === 'stock' ? fld('k' + i, 'STACK ×', 110) + (Number(o.k) > 1 && Number(o.scu) > 0 ? `<span class="small">= ${amtTxt(Number(o.scu) * Number(o.k))}</span>` : '') : ''}${f.fixed ? '' : `<span class="x" data-fx="${i}">✕</span>`}</div>`).join('');
+  const rows = f.ores.map((o, i) => `<div class="frow${o.unsure ? ' unsure' : ''}"><span class="nm">${esc(o.name)}</span>${fld('scu' + i, (o.unit || unitOf(o.name)) === 'pcs' ? 'PCS' : 'SCU', 110)}${fld('q' + i, 'QUALITY', 120)}${(f.kind === 'scan' && !f.refinery) || f.kind === 'stock' ? fld('k' + i, 'STACK ×', 110) + (Number(o.k) > 1 && Number(o.scu) > 0 ? `<span class="small">= ${amtTxt(Number(o.scu) * Number(o.k))}</span>` : '') : ''}${f.fixed ? '' : `<span class="x" data-fx="${i}">✕</span>`}</div>`).join('');
   const picker = f.pick && !(f.one && f.ores.length) && f.kind !== 'edit' ? `<h5>TAP AN ORE TO ADD IT</h5><div class="chips">${oreNames().map(n => `<div class="chip" data-fo="${esc(n)}">${esc(n)}</div>`).join('')}</div>` : (f.fixed || (f.one && f.ores.length) ? '' : `<div class="chips"><div class="chip" data-fp="1">+ ANOTHER ORE</div></div>`);
   const mid = `<h5>ORES ${f.kind === 'order' ? '(WHAT THE REFINERY WILL GIVE YOU)' : ''}</h5>${rows || '<div class="small">None yet.</div>'}${picker}
     ${f.kind === 'order' ? `<h5>TIME AND COST</h5><div class="frow">${fld('h', 'HOURS', 120)}${fld('m', 'MINUTES', 130)}${fld('cost', 'aUEC', 170)}</div>` : ''}`;
@@ -1025,7 +1019,10 @@ function setVal(k, fn) {
 // ---- SCAN: you draw a box on your main monitor (snip.ps1 via the service); the text reader runs here in the page
 var OCR = null;
 function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('could not load ' + src)); document.head.appendChild(s); }); }
+var ocrUsed = 0;
+setInterval(() => { if (OCR && !(SF && SF.busy) && Date.now() - ocrUsed > 300000) { const p = OCR; OCR = null; p.then(w => w.terminate()).catch(() => { }); } }, 60000);   // its memory isn't kept all session
 async function ocrWorker() {
+  ocrUsed = Date.now();
   if (!window.OcrParse) await loadScript('/ocr-parse.js');
   if (!OCR) {
     if (!window.Tesseract) await loadScript('/vendor/tesseract/tesseract.min.js');
@@ -1152,8 +1149,9 @@ async function readRefineryRows(url) {
 }
 async function doScan(kind, mode) {
   const f = SF; if (!f || f.busy) return;
-  f.busy = true; f.msg = mode === 'capture' ? 'Capturing the saved box…' : 'On your MAIN monitor: drag a box around the ' + (kind === 'refinery' ? 'order' : kind === 'ore' ? 'tooltip BAR (name | quality | SCU)' : 'item name line') + ' with the mouse. Esc = cancel.'; drawForm();
+  f.busy = true; f.drawing = mode !== 'capture'; f.msg = mode === 'capture' ? 'Capturing the saved box…' : 'On your MAIN monitor: drag a box around the ' + (kind === 'refinery' ? 'order' : kind === 'ore' ? 'tooltip BAR (name | quality | SCU)' : 'item name line') + ' with the mouse. Esc = cancel.'; drawForm();
   let r; try { r = await (await fetch('/api/scan', { method: 'POST', headers: { 'x-mfd': '1' }, body: JSON.stringify({ kind, mode }) })).json(); } catch (e) { r = { ok: false, message: String(e) }; }
+  f.drawing = false;
   // the picture is fetched (which deletes it on the bridge) even if the form was cancelled meanwhile, so it never lies around;
   // it's kept in memory for this scan only and released when the scan is done
   let blob = null; if (r && r.ok) { try { const pr = await fetch('/scan/last.png?v=' + r.v, { headers: { 'x-mfd': '1' } }); if (pr.ok) blob = await pr.blob(); } catch { } }
@@ -1177,7 +1175,7 @@ async function readScan(f, kind, pic) {
     if (rr && rr.kind === 'completed' && rr.rows.length) {
       // a finished order: its yields (cSCU) go straight into your stock at the station, after you check them
       const sum = rr.rows.reduce((n, x) => n + x.yld, 0), ok = rr.totalYield == null || rr.totalYield === sum;
-      Object.assign(f, { kind: 'scan', sub: 'ore', ores: rr.rows.map(x => ({ name: x.name, scu: s2(x.yld ? Math.round(x.yld) / 100 : ''), q: s2(x.q), k: '1', unit: 'SCU', unsure: !ok || !x.sure, gq: x.gq, gy: x.gy })) });
+      Object.assign(f, { kind: 'scan', sub: 'ore', refinery: true, ores: rr.rows.map(x => ({ name: x.name, scu: s2(x.yld ? Math.round(x.yld) / 100 : ''), q: s2(x.q), k: '1', unit: 'SCU', unsure: !ok || !x.sure, gq: x.gq, gy: x.gy })) });
       f.msg = `COMPLETED order: ${rr.rows.length} line${rr.rows.length > 1 ? 's' : ''} read (yield in cSCU → SCU)` + (rr.totalYield != null ? (ok ? `, they add up to the ${rr.totalYield} cSCU total.` : `, but they add up to ${sum}, not the ${rr.totalYield} total: check the orange lines.`) : '.') + ' Pick the station, then ADD ALL.';
       return drawForm();
     }
@@ -1209,18 +1207,21 @@ async function stPost(body) {
 }
 async function formTap(e) {
   const el = e.target.closest('[data-fk],[data-ff],[data-fs],[data-fm],[data-fo],[data-fx],[data-fp],[data-fb],[data-fc],[data-fpk],[data-fdd],[data-flm],[data-fsub]'); if (!el || !SF) return;
-  e.preventDefault(); const f = SF, d = el.dataset; f.msg = '';
+  e.preventDefault(); const f = SF, d = el.dataset;
+  if (f.saving) return;   // SAVE / ADD ALL / CRAFT / DELETE is still being sent: a second tap would send it twice
+  f.msg = ''; if (d.fb !== 'delete') f.delArm = false;
   if (f.kind === 'craft') {
     if (d.fc) f.count = Math.max(1, Math.min(50, f.count + Number(d.fc)));
     else if (d.fdd) f.open = f.open === d.fdd ? null : d.fdd;
     else if (d.flm) { f.lots = f.lots || {}; if (d.flk) f.lots[d.flm] = d.flk; else delete f.lots[d.flm]; f.open = null; }
-    else if (d.fpk) { const [i, k] = d.fpk.split(':').map(Number), b = (ST.bps || []).find(x => x.n === f.bp), need = b.parts[i].choose, cur = f.picks[i] || [];
+    else if (d.fpk) { const [i, k] = d.fpk.split(':').map(Number), b = (ST.bps || []).find(x => x.n === f.bp); if (!b || !b.parts[i]) { $('sform').classList.remove('show'); SF = null; toast('That blueprint is no longer in your list'); return; }
+      const need = b.parts[i].choose, cur = f.picks[i] || [];
       f.picks[i] = cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k].slice(-need); }
     else if (d.fb === 'cancel') { $('sform').classList.remove('show'); SF = null; return; }
     else if (d.fb === 'craft') {
-      const b = (ST.bps || []).find(x => x.n === f.bp);
+      const b = (ST.bps || []).find(x => x.n === f.bp); if (!b) { $('sform').classList.remove('show'); SF = null; toast('That blueprint is no longer in your list'); return; }
       if (b.parts.some((p, i) => p.choose < p.options.length && (f.picks[i] || []).length !== p.choose)) f.msg = 'Pick the right number of options in each PICK part';
-      else { const r = await stPost({ op: 'craft', bp: f.bp, count: f.count, picks: f.picks, lots: f.lots || {}, here: ST.here && ST.here.name });
+      else { f.saving = true; const r = await stPost({ op: 'craft', bp: f.bp, count: f.count, picks: f.picks, lots: f.lots || {}, here: ST.here && ST.here.name }); f.saving = false;
         if (r.ok) { $('sform').classList.remove('show'); SF = null; toast(r.message || 'Crafted', true); return; } f.msg = r.message || 'Could not craft'; }
     }
     return drawForm();
@@ -1236,8 +1237,10 @@ async function formTap(e) {
   else if (f.busy && d.fb !== 'cancel') { f.msg = 'Finish the box on your main monitor first (Esc there cancels)'; }
   else if (d.fb === 'draw' || d.fb === 'capture') { doScan(f.kind === 'scan' ? f.sub : 'refinery', d.fb); return; }
   else if (d.fsub) { f.sub = d.fsub; localStorage.setItem('mfd.scanSub', f.sub); }
-  else if (d.fb === 'cancel') { $('sform').classList.remove('show'); SF = null; return; }
-  else if (d.fb === 'delete') { await stPost({ op: 'delStock', id: f.id }); $('sform').classList.remove('show'); SF = null; return; }
+  else if (d.fb === 'cancel') { if (f.drawing) toast('Press Esc on your main monitor to close the box there'); $('sform').classList.remove('show'); SF = null; return; }
+  else if (d.fb === 'delete' && !f.delArm) { f.delArm = true; f.msg = 'Tap DELETE again to remove this line';   // one tap between CANCEL and SAVE must not delete
+    setTimeout(() => { if (SF === f && f.delArm) { f.delArm = false; f.msg = ''; drawForm(); } }, 4000); }
+  else if (d.fb === 'delete') { f.saving = true; await stPost({ op: 'delStock', id: f.id }); $('sform').classList.remove('show'); SF = null; return; }
   else if (d.fb === 'save') {
     // stack × amount: 3 boxes of 4 SCU are saved as 12 SCU
     const ores = f.ores.map(o => ({ name: o.name, scu: Number(o.scu) * (Number(o.k) > 0 ? Number(o.k) : 1), q: o.q === '' || o.q == null ? null : Number(o.q), unit: o.unit }));
@@ -1250,7 +1253,7 @@ async function formTap(e) {
     else if (f.kind === 'scan') body = { op: 'addMany', station: f.station, items: ores.map(o => ({ ...o, unit: o.unit || unitOf(o.name) })) };
     else body = f.kind === 'order' ? { op: 'addOrder', station: f.station, method: f.method, ores, mins: (Number(f.h) || 0) * 60 + (Number(f.m) || 0), cost: Number(f.cost) || 0 }
       : { op: 'addStock', station: f.station, ...ores[0], unit: GEMS.has(ores[0].name) ? 'pcs' : 'SCU' };
-    if (body) { const r = await stPost(body); if (r.ok) { learnDigits(f.ores.filter(o => (o.gq || o.gy) && !(Number(o.k) > 1)).map(o => [[o.gq, o.q], [o.gy, o.scu === '' ? '' : Math.round(Number(o.scu) * 100)]])).catch(() => { }); $('sform').classList.remove('show'); SF = null; toast('Saved', true); return; } f.msg = r.message || 'Could not save'; }
+    if (body) { f.saving = true; const r = await stPost(body); f.saving = false; if (r.ok) { learnDigits(f.ores.filter(o => (o.gq || o.gy) && !(Number(o.k) > 1)).map(o => [[o.gq, o.q], [o.gy, o.scu === '' ? '' : Math.round(Number(o.scu) * 100)]])).catch(() => { }); $('sform').classList.remove('show'); SF = null; toast('Saved', true); return; } f.msg = r.message || 'Could not save'; }
   }
   drawForm();
 }
@@ -1271,15 +1274,7 @@ setInterval(() => stCheck(), 5000);   // timers count down even when the game se
 document.addEventListener('DOMContentLoaded', () => { $('groups') && $('groups').addEventListener('pointerup', e => { if (!listMoved()) stashTap(e); }); $('sform') && $('sform').addEventListener('pointerup', e => { if (['craftCol', 'formColL', 'formColM'].some(i => $(i) && $(i)._moved)) return; formTap(e); }); });   // on lift, never after a drag
 
 // ---------------- auto page ----------------
-function wantedPage() {
-  const a = S.actor && S.actor.state || {};
-  const loco = E(a.locomotion, 'ACTOR_LOCOMOTION_STATE_'), op = E(a.operator_mode, 'ACTOR_OPERATOR_MODE_');
-  const ok = id => id && LAYOUT.some(p => p.id === id && !p.hidden) ? id : null;   // set in the customizer; '' = don't switch
-  if (loco === 'ON_FOOT' || loco === 'EVA') return ok(AUTO.ON_FOOT);
-  if (op && op !== 'INACTIVE' && AUTO[op] !== undefined) return ok(AUTO[op]);
-  if (loco === 'SEATED') return ok(AUTO.SEATED);
-  return null;
-}
+function wantedPage() { return scWantedPage(S, LAYOUT, AUTO); }   // flags.js (shared with the Stream Deck keys)
 function autoPage() {
   if (!opt('autoPages')) return;
   const w = wantedPage(); if (!w) return;
@@ -1325,7 +1320,10 @@ function renderSide() {
           <div class="small">HDG ${fmt(ins.heading)}° · ALT ${ins.altitude > 0 && ins.altitude < 1e8 ? fmt(ins.altitude / 1000, 1) + ' km' : '—'}</div></div>` : '';
     const shc = on('shields') ? (v.shields ? `<div class="card"><h4>SHIELDS <span>${fmt(pct(sh.level))}%</span></h4><div class="shield">${shieldSvg(sh.faces, sh.level)}</div></div>` : `<div class="card"><h4>SHIELDS</h4><div class="small">Not sent by this game version</div></div>`) : '';
     if (spd && shc) h += `<div class="twocol">${spd}${shc}</div>`; else h += spd + shc;
-    if (on('ship')) h += `<div class="card"><h4>SHIP</h4>${v.health !== undefined ? bar('HULL', v.health, 1) : ''}${bar('H₂ FUEL', ins.hydrogen_fuel, 1)}${bar('QT FUEL', ins.quantum_fuel, 1)}${ins.boost ? bar('BOOST', ins.boost.reserves, 1, 'ok') : ''}
+    // COMBAT: shield bars (total + each face the game sends) next to hull and fuel
+    const shBars = on('shieldBars') && /combat/i.test(page) && v.shields ? (() => { const fc = shieldFaces(v.shields);
+      return bar('SHIELDS', v.shields.level, 1) + (v.shields.faces && v.shields.faces.length ? ['FRONT', 'BACK', 'LEFT', 'RIGHT', 'TOP', 'BOTTOM'].filter(k => fc[k] !== null).map(k => bar(k, fc[k], 1, '', undefined, 'g-common-icon-shield')).join('') : ''); })() : '';
+    if (on('ship')) h += `<div class="card"><h4>SHIP</h4>${v.health !== undefined ? bar('HULL', v.health, 1) : ''}${shBars}${bar('H₂ FUEL', ins.hydrogen_fuel, 1)}${bar('QT FUEL', ins.quantum_fuel, 1)}${ins.boost ? bar('BOOST', ins.boost.reserves, 1, 'ok') : ''}
           ${ins.g_meter ? `<div class="row"><span class="k">G-LOAD</span><span class="v">${fmt(ins.g_meter.current, 1)} g</span></div>` : ''}</div>`;
     const keys = ['pwr', 'thr', 'shld', 'wpn', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'];
     const pw = v.power || {}, st2 = fl.settings || {};
@@ -1402,6 +1400,7 @@ function applyCustomThemes(over) {
   themeKey = '';
 }
 // panel size parts: tab rail and side panel (on/off, width); shrinks them on small iCUE widget sizes
+var IN_WINDOW = /[?&]win=1\b/.test(location.search);
 function applyDisplay(d) {
   DISPLAY = d || {};
   // the panel is designed 720 px tall (the Edge); shorter spaces (small iCUE widget sizes) scale the whole panel down to fit
@@ -1409,9 +1408,14 @@ function applyDisplay(d) {
   document.documentElement.style.zoom = z === 1 ? '' : String(z);
   document.body.style.height = z === 1 ? '' : (window.innerHeight / z) + 'px';
   const W = (window.innerWidth || 1600) / z;
-  const rail = DISPLAY.rail === false ? 0 : Math.min(DISPLAY.railWidth || 112, Math.round(W * .1));
-  const side = DISPLAY.sidePanel === false ? 0 : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32));
-  document.body.style.gridTemplateColumns = `${rail}px minmax(0, 1fr) ${side}px`;
+  // the window on a 2nd monitor (?win=1) is information only when you use the Stream Deck for the buttons: no tabs, no
+  // button tiles; on button pages the info cards fill the window, STASH / HAULING / forms still show (you tap them on the deck)
+  const info = IN_WINDOW && DISPLAY.windowButtons === false;
+  document.body.classList.toggle('info', info);
+  const btnPage = info && document.body.classList.contains('btnpage');
+  const rail = info || DISPLAY.rail === false ? 0 : Math.min(DISPLAY.railWidth || 112, Math.round(W * .1));
+  const side = info ? (btnPage ? W : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32))) : DISPLAY.sidePanel === false ? 0 : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32));
+  document.body.style.gridTemplateColumns = btnPage ? '0px minmax(0, 1fr) 0px' : `${rail}px minmax(0, 1fr) ${side}px`;
   $('rail').style.display = rail ? '' : 'none'; $('side').style.display = side ? '' : 'none';
 }
 window.addEventListener('resize', () => applyDisplay(DISPLAY));
@@ -1468,6 +1472,7 @@ const gameText = v => typeof v === 'string' ? (/[<>"'`]/.test(v) ? v.replace(/</
 function setHtml(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; } }
 function connect() {
   const es = new EventSource('/events');
+  es.addEventListener('decktap', e => { try { window.deckRelay && deckRelay.onTap(JSON.parse(e.data)); } catch { } });   // a Stream Deck key tapped something on this panel
   es.onmessage = e => {
     S = gameText(JSON.parse(e.data));
     glCheck(); stCheck();

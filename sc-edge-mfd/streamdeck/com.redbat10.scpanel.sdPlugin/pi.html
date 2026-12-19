@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- SC Panel key settings (Stream Deck property inspector). GPL-3.0-or-later. Talks only to Stream Deck. -->
+<html><head><meta charset="utf-8"><title>SC Panel key</title>
+<style>
+  body { background: #2d2d2d; color: #d8d8d8; font: 12px "Segoe UI", Arial, sans-serif; margin: 0; padding: 8px 10px; }
+  label { display: block; margin: 8px 0 3px; color: #9a9a9a; }
+  input, select { width: 100%; box-sizing: border-box; background: #3d3d3d; color: #e8e8e8; border: 1px solid #555; border-radius: 3px; padding: 5px; font: inherit; }
+  .note { color: #9a9a9a; margin-top: 8px; line-height: 1.4; }
+  .warn { color: #ffb347; }
+  #list { height: 260px; }
+</style></head>
+<body>
+  <label for="find">Find a panel button</label>
+  <input id="find" placeholder="type to filter, e.g. gear, lights, power">
+  <label for="list">Button (page · group · name)</label>
+  <select id="list" size="12"></select>
+  <div id="cur" class="note"></div>
+  <div id="msg" class="note"></div>
+  <div class="note">The key presses the same action as that panel button (same key binds) and lights up like it.
+    Buttons that need a hold on the panel (Power, Flight Ready) need a 0.6 s hold here too.
+    The SC panel service must be running (it starts with the panel or with Star Citizen).</div>
+<script>
+'use strict';
+let ws = null, uuid = '', settings = {}, BUTTONS = [];
+const $ = id => document.getElementById(id);
+function connectElgatoStreamDeckSocket(port, piUUID, registerEvent, info, actionInfo) {
+  uuid = piUUID;
+  try { settings = JSON.parse(actionInfo).payload.settings || {}; } catch { settings = {}; }
+  ws = new WebSocket('ws://127.0.0.1:' + port);
+  ws.onopen = () => { ws.send(JSON.stringify({ event: registerEvent, uuid })); ask(); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.event === 'sendToPropertyInspector') {
+      BUTTONS = (m.payload && m.payload.buttons) || [];
+      $('msg').textContent = (m.payload && m.payload.error) || '';
+      $('msg').className = 'note' + (m.payload && m.payload.error ? ' warn' : '');
+      fill();
+    }
+    if (m.event === 'didReceiveSettings') { settings = m.payload.settings || {}; showCur(); }
+  };
+  showCur();
+}
+function ask() { ws.send(JSON.stringify({ event: 'sendToPlugin', action: 'com.redbat10.scpanel.button', context: uuid, payload: { want: 'buttons' } })); }
+function showCur() { $('cur').textContent = settings.id ? 'This key: ' + (settings.page || '') + ' · ' + (settings.label || settings.a) : 'This key is not set up yet: pick a button.'; }
+function fill() {
+  const q = $('find').value.trim().toLowerCase(), sel = $('list');
+  sel.innerHTML = '';
+  for (const b of BUTTONS) {
+    const text = b.page + ' · ' + (b.group ? b.group + ' · ' : '') + b.label + (b.status ? ' (status only)' : '');
+    if (q && !text.toLowerCase().includes(q) && !String(b.a).toLowerCase().includes(q)) continue;
+    const o = document.createElement('option'); o.value = b.id; o.textContent = text; if (b.id === settings.id) o.selected = true; sel.appendChild(o);
+  }
+}
+$('find').oninput = fill;
+$('list').onchange = () => {
+  const b = BUTTONS.find(x => x.id === $('list').value); if (!b) return;
+  settings = { id: b.id, page: b.page, label: b.label, a: b.a, a2: b.a2, lit: b.lit, on: b.on, off: b.off, icon: b.icon, hold: b.hold, ms: b.ms, confirm: b.confirm };
+  ws.send(JSON.stringify({ event: 'setSettings', context: uuid, payload: settings }));
+  showCur();
+};
+</script>
+</body></html>

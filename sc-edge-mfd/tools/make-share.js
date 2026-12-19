@@ -11,7 +11,12 @@ const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb
   'launch-rsi-with-mfd.vbs', 'start-panel.vbs', 'start-panel.cmd', 'customizer.cmd', 'SETUP.cmd', 'setup.ps1',
   'README.md', 'HOW-IT-WORKS.md', 'LICENSE', 'COPYING-NOTICE.md', 'NOTICE.md',
   'tools/setup-keys.js', 'tools/export-sc-keys.js', 'tools/get-icons.js', 'tools/get-game-icons.js', 'tools/get-ships.js', 'tools/clean-icons.js',
-  'tools/copy-binds-live-to-ptu.js', 'tools/make-share.js', 'share-keys/layout_SC_Edge_MFD_exported.xml'];
+  'tools/copy-binds-live-to-ptu.js', 'tools/make-share.js', 'share-keys/layout_SC_Edge_MFD_exported.xml',
+  'panel-window.ps1', 'flags.js', 'deck-relay.js', 'deck.js', 'streamdeck/com.redbat10.scpanel.sdPlugin/manifest.json', 'streamdeck/com.redbat10.scpanel.sdPlugin/plugin.js',
+  'streamdeck/com.redbat10.scpanel.sdPlugin/pi.html', 'streamdeck/com.redbat10.scpanel.sdPlugin/imgs/plugin.svg', 'streamdeck/com.redbat10.scpanel.sdPlugin/imgs/category.svg',
+  'streamdeck/com.redbat10.scpanel.sdPlugin/imgs/action.svg', 'streamdeck/com.redbat10.scpanel.sdPlugin/imgs/key.svg',
+  'streamdeck/com.redbat10.scpanel.sdPlugin/imgs/auto.svg', 'tools/make-deck-profiles.js', 'tools/deck-view.js', 'tools/set-display.js',
+  ...['Virtual', '15 keys', '32 keys', 'Mini', 'Neo', 'Plus'].map(n => 'streamdeck/com.redbat10.scpanel.sdPlugin/profiles/SC Panel (' + n + ').streamDeckProfile')];
 const cp = (a, b) => { fs.mkdirSync(path.dirname(b), { recursive: true }); fs.copyFileSync(a, b); };
 fs.rmSync(OUT, { recursive: true, force: true });
 for (const f of FILES) cp(path.join(SRC, f), path.join(OUT, f));

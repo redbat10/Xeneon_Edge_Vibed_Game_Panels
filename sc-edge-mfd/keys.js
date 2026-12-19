@@ -127,6 +127,22 @@ public static class SCK {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   public static int ForegroundPid() { int pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // the SC Panel monitor window has the keyboard (you clicked it) and a key button was pressed: hand the keyboard back
+  // to the game first. Only from our own window, never from any other program.
+  public static void GameFront(string proc) {
+    IntPtr fg = GetForegroundWindow(); var sb = new System.Text.StringBuilder(64); GetWindowText(fg, sb, 64);
+    if (sb.ToString() != "SC Panel") return;
+    foreach (var p in System.Diagnostics.Process.GetProcessesByName(proc)) {
+      IntPtr h = p.MainWindowHandle; if (h == IntPtr.Zero) continue;
+      int fpid; uint a = (uint)GetWindowThreadProcessId(fg, out fpid), me = GetCurrentThreadId();
+      AttachThreadInput(a, me, true); SetForegroundWindow(h); AttachThreadInput(a, me, false);
+      Thread.Sleep(80); return;
+    }
+  }
 }`;
 const PS_LOOP = `
 Add-Type -TypeDefinition @'
@@ -142,6 +158,7 @@ while ($true) {
       'U' { [SCK]::Up($p[1], $p[2]) }
       'R' { [SCK]::ReleaseAll() }
       'S' { [Console]::Out.WriteLine('STATS ' + [SCK]::Stats()); [Console]::Out.Flush() }
+      'G' { [SCK]::GameFront($p[1]) }
       'F' { $fp = [SCK]::ForegroundPid(); $n = ''; try { $n = (Get-Process -Id $fp).ProcessName } catch {}; [Console]::Out.WriteLine('FG ' + $n); [Console]::Out.Flush() }
     }
   } catch { [Console]::Out.WriteLine('ERR ' + $_); [Console]::Out.Flush() }
@@ -163,7 +180,7 @@ class KeySender {
       }
     });
     this.ps.stderr.on('data', d => log('keysender err:', String(d).trim()));
-    this.ps.on('exit', c => { this.ready = false; log('Key sender exited', c); });
+    this.ps.on('exit', c => { this.ready = false; this.waiters.splice(0).forEach(w => w('')); log('Key sender exited', c); });
     // could not start (antivirus, policy) or writing after it died: log it, never take the panel service down
     this.ps.on('error', e => { this.ready = false; log('Key sender failed:', e.message); });
     this.ps.stdin.on('error', e => { this.ready = false; log('Key sender pipe:', e.message); });
@@ -171,7 +188,14 @@ class KeySender {
   send(cmd) { if (this.ps.exitCode === null && !this.ps.killed) try { this.ps.stdin.write(cmd + '\n'); } catch (e) { this.log('Key sender write:', e.message); } }
   down(combo) { this.send(`D ${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`); }
   up(combo) { this.send(`U ${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`); }
-  foreground() { return new Promise(r => { this.waiters.push(r); this.send('F'); setTimeout(() => r(''), 1500); }); }
+  // the front window's process name; a query that times out is removed, so late replies can't go to the wrong caller
+  foreground() {
+    return new Promise(r => {
+      const w = v => { clearTimeout(t); r(v); };
+      const t = setTimeout(() => { const i = this.waiters.indexOf(w); if (i >= 0) this.waiters.splice(i, 1); r(''); }, 1500);
+      this.waiters.push(w); this.send('F');
+    });
+  }
   async tap(combo, holdMs, times = 1) {
     for (let t = 0; t < times; t++) {
       this.down(combo); await sleep(holdMs); this.up(combo);

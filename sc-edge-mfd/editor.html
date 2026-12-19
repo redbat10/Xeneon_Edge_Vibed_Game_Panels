@@ -333,7 +333,8 @@ function inspPage(root) {
   check(root, 'Hide this page (keeps its layout)', p.hidden, v => { p.hidden = v; if (C.pages.every(x => x.hidden)) { p.hidden = false; alert('At least one page has to stay visible.'); } renderPages(); });
   if (p.kind === 'ship') para(root, 'The SHIP page has four views (Config, Status, Diagnostics, Power); pick them under the page name on the left.');
   head(root, 'MORE');
-  const d = document.createElement('button'); d.textContent = 'Copy this page'; d.onclick = () => { const c = clone(p); c.id = p.id + '_copy'; while (C.pages.some(x => x.id === c.id)) c.id += '2'; c.label = (p.label + ' 2').slice(0, 20); C.pages.splice(C.pages.indexOf(p) + 1, 0, c); page = c.id; changed(); renderAll(); }; root.appendChild(d);
+  const d = document.createElement('button'); d.textContent = 'Copy this page'; if (p.kind === 'haul' || p.kind === 'stash') d.style.display = 'none';   // drawn by the panel: one of each
+  d.onclick = () => { const c = clone(p); c.id = p.id + '_copy'; while (C.pages.some(x => x.id === c.id)) c.id += '2'; c.label = (p.label + ' 2').slice(0, 20); C.pages.splice(C.pages.indexOf(p) + 1, 0, c); page = c.id; changed(); renderAll(); }; root.appendChild(d);
   const r = document.createElement('button'); r.className = 'warn'; r.style.marginLeft = '6px'; r.textContent = 'Reset this page to default';
   r.onclick = () => { const def = META.defaults.pages.find(x => x.id === p.id); if (!def) return alert('This page is new, so it has no default.'); if (!confirm('Put this page back the way it came?')) return; C.pages[C.pages.indexOf(p)] = clone(def); sel = null; changed(); renderAll(); }; root.appendChild(r);
   if (!META.defaults.pages.some(x => x.id === p.id)) { const x = document.createElement('button'); x.className = 'danger'; x.style.marginLeft = '6px'; x.textContent = 'Delete page';
@@ -342,7 +343,28 @@ function inspPage(root) {
 
 // ---------- Display tab ----------
 function inspDisplay(root) {
-  const d = C.display; head(root, 'WHERE THE PANEL SHOWS');
+  const d = C.display;
+  head(root, 'HOW YOU USE THE PANEL');
+  para(root, 'Each choice is separate: mix them the way you like. Using the Edge Board? It shows the panel on the Edge by itself; a window or Stream Deck keys chosen here come on top of that.');
+  const wh = field(root, 'Where it shows', `<select><option value="edge">On the XENEON EDGE</option><option value="monitor" ${d.where === 'monitor' ? 'selected' : ''}>A window on a monitor (move and resize it like any window)</option><option value="none" ${d.where === 'none' ? 'selected' : ''}>No window (Stream Deck keys only)</option></select>`);
+  wh.querySelector('select').onchange = e => { d.where = e.target.value; if (d.where === 'none') d.streamDeck = true; changed(); renderInsp(); };
+  if (d.where === 'monitor') {
+    const mo = field(root, 'Which monitor', `<select><option value="">Automatic (a screen that isn't your main one, else the main one)</option></select>`);
+    const ms = mo.querySelector('select');
+    H('/api/screens').then(list => { for (const s of list) { const o = document.createElement('option'); o.value = s.name; o.textContent = `${s.name.replace('\\\\.\\', '')}  ${s.w} × ${s.h}${s.primary ? '  (main)' : ''}${s.edge ? '  (Edge)' : ''}`; if (s.name === d.monitor) o.selected = true; ms.appendChild(o); }
+      if (d.monitor && !list.some(s => s.name === d.monitor)) { const o = document.createElement('option'); o.value = d.monitor; o.textContent = d.monitor.replace('\\\\.\\', '') + '  (not connected)'; o.selected = true; ms.appendChild(o); } }).catch(() => { });   // unplugged: show the saved one, not 'Automatic'
+    ms.onchange = e => { d.monitor = e.target.value; changed(); };
+    check(root, 'Keep the window above other windows (it never takes the keyboard from the game either way)', d.onTop !== false, v => d.onTop = v);
+    para(root, 'Move it by its title bar and drag its edges to resize: it remembers the spot. It never takes the keyboard from the game.');
+    check(root, 'Show the buttons in the window too (off = information only: use the Stream Deck for every button, tab and form key)', d.windowButtons !== false, v => { d.windowButtons = v; changed(); });
+  }
+  const stt = field(root, 'How it starts', `<select><option value="withGame">By itself with the game (the RSI Launcher shortcut) and hides when the game closes</option><option value="shortcut" ${d.start === 'shortcut' ? 'selected' : ''}>From its own shortcut, with a tray icon (shows until you quit it)</option><option value="manual" ${d.start === 'manual' ? 'selected' : ''}>Only when I start it by hand (start-panel.cmd)</option></select>`);
+  stt.querySelector('select').onchange = e => { d.start = e.target.value; changed(); };
+  para(root, 'Shortcuts are made by SETUP.cmd, which asks before making each one.');
+  const sdk = check(root, 'Stream Deck keys (needs Elgato\'s Stream Deck app and the SC Panel plugin from this folder: see the README)', d.streamDeck === true || d.where === 'none', v => { d.streamDeck = v || d.where === 'none'; renderInsp(); });
+  if (d.where === 'none') sdk.querySelector('input').disabled = true;   // no window: the deck is the only way in, so it stays on
+  if (d.where !== 'edge') { para(root, 'The Edge settings below only matter when the panel shows on the Edge.', 'msg'); }
+  head(root, 'WHERE THE PANEL SHOWS ON THE EDGE');
   const m = field(root, 'Show it as', `<select><option value="window">A window on the Edge (works over iCUE widgets)</option><option value="icue" ${d.mode === 'icue' ? 'selected' : ''}>An iCUE widget (export it with “Export iCUE widget”)</option></select>`);
   m.querySelector('select').onchange = e => { d.mode = e.target.value; changed(); renderInsp(); renderCanvas(); };
   const icue = d.mode === 'icue';

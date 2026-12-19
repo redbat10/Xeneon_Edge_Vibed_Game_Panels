@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path');
 const GRID = { cols: 24, rows: 16 };
 const SPECIAL = ['haul', 'stash'];   // pages the panel draws itself (no buttons)
 const BLOCKED = ['v_self_destruct', 'v_eject', 'v_emergency_exit'];
-const SIDE_CARDS = [['speed', 'Speed and heading'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['warnings', 'Warning lights'],
+const SIDE_CARDS = [['speed', 'Speed and heading'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['shieldBars', 'Shield bars in the SHIP card (COMBAT page)'], ['warnings', 'Warning lights'],
   ['weapons', 'Weapons (combat page)'], ['quantum', 'Quantum travel'], ['countermeasures', 'Countermeasures'], ['vitals', 'Vitals'],
   ['environment', 'Environment / air'], ['location', 'Location'], ['minerals', 'Mining: ores where you are + RS table (Mining page, mining/scan mode)'], ['contract', 'Tracked contract'], ['crimestat', 'CrimeStat']];
 const HEADER_ITEMS = [['server', 'Server FPS'], ['shard', 'Shard name'], ['fps', 'Your FPS'], ['ping', 'Ping'], ['temps', 'CPU / GPU temperatures (from the Edge Board)'], ['power', 'Power draw: CPU + GPU together (from the Edge Board)'], ['sub', 'Mode / seat line']];
@@ -14,12 +14,19 @@ const STATES = [['ON_FOOT', 'On foot / EVA'], ['SEATED', 'Seated, no mode'], ['F
   ['TURRET', 'Turret'], ['MINING', 'Mining'], ['SALVAGE', 'Salvage'], ['SCANNING', 'Scanning'], ['QUANTUM_NAVIGATION', 'Quantum navigation'], ['REFUEL', 'Refuelling']];
 const DEFAULT_AUTO = { ON_FOOT: 'foot', SEATED: 'flight', FLIGHT: 'flight', COMBAT: 'combat', MISSILE: 'combat', TURRET: 'combat', MINING: 'mining',
   SALVAGE: 'salvage', SCANNING: 'flight', QUANTUM_NAVIGATION: 'flight', REFUEL: 'flight' };
-const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: true, discordHideMembers: false, rail: true, railWidth: 112, sidePanel: true, sideWidth: 430, alwaysShow: false };
+const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: true, discordHideMembers: false, rail: true, railWidth: 112, sidePanel: true, sideWidth: 430, alwaysShow: false,
+  // how the panel is used (each its own choice; the defaults keep the Edge setup as it was):
+  // where: 'edge' (XENEON EDGE) | 'monitor' (a normal window on any screen) | 'none' (no window: Stream Deck only)
+  // monitor: '' = automatic (first screen that isn't the main one or the Edge) or a screen name like \\.\DISPLAY2
+  // onTop: keep the monitor window above other windows; start: 'withGame' | 'shortcut' | 'manual'; streamDeck: Stream Deck keys on/off
+  where: 'edge', monitor: '', onTop: true, start: 'withGame', streamDeck: false, windowButtons: true };   // windowButtons: false = the monitor window is information only (buttons on the Stream Deck)
 const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['shipColors', 'Colour the panel to match the ship maker'], ['litAccent', 'Buttons that are on glow in the ship colour (off: green)'],
   ['shipPictures', 'Show ship pictures on SHIP > STATUS'], ['cursorSwap', 'Ctrl+Alt+E moves the mouse to/from the Edge'], ['keyLabels', 'Show the key on each button'],
   ['standbyClock', 'Clock screen while waiting for the game'],
   ['gameLog', 'HAULING page: read the game log (contracts, deliveries, sales, refinery done, where you are)'],
-  ['gameLogHistory', 'HAULING page: also read your old game logs once, for the logbook history']];
+  ['gameLogHistory', 'HAULING page: also read your old game logs once, for the logbook history'],
+  ['cursorFix', 'After an action sent straight to the game, tap Escape (emotes) or F (everything else) to clear the Windows cursor 5.0 shows over the game'],
+  ['sendToGame', 'Send actions straight to the game when it offers them (switch off to always use your keybinds; 5.0 shows the Windows cursor after a straight-to-game action)']];
 const BTN_KEYS = ['a', 'a2', 'app', 'appLabel', 'appIcon', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
 
 // ---------- defaults from layout.js ----------
@@ -131,9 +138,11 @@ function sanitize(c, PAGES) {
   out.header = {}; for (const [k] of HEADER_ITEMS) out.header[k] = !(c.header && c.header[k] === false);
   out.options = {}; for (const [k] of OPTIONS) out.options[k] = !(c.options && c.options[k] === false);
   out.themes = {}; for (const [k, v] of Object.entries(c.themes || {}).slice(0, 60)) if ((/^[A-Z0-9]{2,6}$/.test(k) || k === 'DEFAULT') && v && typeof v === 'object') { const a = color(v.acc), b = color(v.acc2); if (a || b) out.themes[k] = { ...(a && { acc: a }), ...(b && { acc2: b }) }; }
-  const dd = c.display || {};
+  const dd = c.display || {}, where = ['edge', 'monitor', 'none'].includes(dd.where) ? dd.where : 'edge';
   out.display = { mode: dd.mode === 'icue' ? 'icue' : 'window', width: int(dd.width, 640, 2560, 1600), side: dd.side === 'right' ? 'right' : 'left', discord: dd.discord !== false, discordHideMembers: dd.discordHideMembers === true,
-    rail: dd.rail !== false, railWidth: int(dd.railWidth, 70, 200, 112), sidePanel: dd.sidePanel !== false, sideWidth: int(dd.sideWidth, 250, 700, 430), alwaysShow: dd.alwaysShow === true };
+    rail: dd.rail !== false, railWidth: int(dd.railWidth, 70, 200, 112), sidePanel: dd.sidePanel !== false, sideWidth: int(dd.sideWidth, 250, 700, 430), alwaysShow: dd.alwaysShow === true,
+    where, monitor: typeof dd.monitor === 'string' && /^\\\\\.\\DISPLAY\d{1,2}$/.test(dd.monitor) ? dd.monitor : '',
+    onTop: dd.onTop !== false, start: ['withGame', 'shortcut', 'manual'].includes(dd.start) ? dd.start : 'withGame', streamDeck: dd.streamDeck === true || where === 'none', windowButtons: dd.windowButtons !== false };
   return out;
 }
 

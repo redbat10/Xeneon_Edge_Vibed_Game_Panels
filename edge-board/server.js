@@ -530,7 +530,14 @@ function cdpConnect() {
   })().finally(() => { cdpConnecting = null; });
   return cdpConnecting;
 }
-async function cdpSend(method, params) { const ws = await cdpConnect(); ws.send(JSON.stringify({ id: ++cdpId, method, params })); }
+async function cdpSend(method, params) {
+  const msg = () => JSON.stringify({ id: ++cdpId, method, params });
+  try { const ws = await cdpConnect(); ws.send(msg()); }
+  catch (e) {   // the link to the page dropped (page reloaded, Chrome restarted): connect again once and resend, so the tap isn't lost
+    log('tap link lost, reconnecting:', e.message); try { cdp && cdp.close(); } catch { } cdp = null;
+    const ws = await cdpConnect(); ws.send(msg());
+  }
+}
 async function tap(t) {
   const x = Number(t.x) / PAGE_DPR, y = Number(t.y) / PAGE_DPR;   // host sends real pixels; the page works in scaled ones
   if (!Number.isFinite(x) || !Number.isFinite(y) || !['down', 'up', 'move'].includes(t.type)) return;

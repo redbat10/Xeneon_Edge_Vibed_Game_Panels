@@ -38,38 +38,50 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
   - let the user pick "this is my 1/8 SCU gem box at Levski" from a drop-down, then move one item in, and the panel links
     the name to the container number;
   - see `Add Inventory Management Move` lines in `gamelog.js`.
-- [ ] **Windowed version for any monitor:** a normal window you can move and resize on a second monitor (or a tablet
-  browser on the same PC), for people without a XENEON EDGE.
-  - Today the "window" display mode (`display.mode` in `custom.js`, placed by `mfd-host.ps1`) is a frameless window
-    pinned to the Edge.
-  - Wanted: a choice of monitor, any size, a remembered position, and still never stealing focus from the game.
-  - **The user decides how to use it.** Every piece is its own setting, offered as a choice in setup and changeable
-    later in the customizer, with no fixed bundle:
-    - **Where it shows:** on the Edge, in a window on any monitor (pick which), inside the Edge Board, or nowhere (Stream
-      Deck only).
-    - **How it starts:** by itself with the game (and closes with it), from its own shortcut / tray icon / Start menu
-      entry, or only when started by hand.
-    - **Companion app:** run on its own without the Edge Board, or as one of the Edge Board's companion apps (the way
-      the optional Warchest window works). Either is fine.
-    - **Stream Deck:** on or off, usable with or without the window.
-  - Any mix should work, e.g. a window on a second monitor plus Stream Deck keys, Stream Deck only, or the Edge only.
-  - The page itself already scales to any size (it's plain HTML from `bridge.js` on `127.0.0.1:29430`), so this is mostly
-    host-window work plus a setting in the customizer.
-- [ ] **Stream Deck export:** the customizer already exports the buttons as an iCUE widget (`icue-export.js`). Add an
-  export that makes a Stream Deck profile (or a small Stream Deck plugin), so each Stream Deck key presses the same
-  action through the bridge.
-  - The keys can fire through the bridge's tap API, so key bindings stay in one place.
-  - The keys can light up with the game's state, as the panel buttons do.
-  - Bridge POSTs need the `x-mfd: 1` header. Keep it local-only.
-  - It must work with no panel window open at all (Stream Deck only) as well as next to the window or the Edge.
-  - Prior art: SC Telemetry for Stream Deck (MIT) is worth a look; credit it in `NOTICE.md` if code is reused.
+- [ ] **Telemetry passphrase entry (5.0+):** since 5.0, the game makes its own telemetry passphrase (Options › Game
+  Telemetry Passphrase, with a Regenerate button). The panel needs it to connect.
+  - Checked on 5.0 LIVE (2026-12-19): the game saves it in the profile as
+    `<Attr name="GameTelemetryPassphrase" value="...">` in `user/client/0/Profiles/default/attributes.xml`, and the
+    bridge already reads it from there automatically. So for most people **nothing needs typing**.
+  - Order today: `cache/passphrase.txt`, then `user.cfg`, then the profile.
+  - Still wanted, as a fallback: a passphrase box in SETUP and in the customizer.
+  - Plus a **SCAN** button that reads it from the Options screen with the snapshot box. Pre-fill only: the user checks it
+    and taps SAVE.
+  - Show a clear "wrong or missing passphrase" message on the panel when the game refuses the connection (gRPC status 16),
+    pointing to that box. After Regenerate the old one stops working.
+  - Never print or publish the passphrase.
+- [ ] **Patch day for STASH:** when a new game version shows up in `Game.log` (FileVersion / Build), ask what happened to
+  the inventory:
+  - **WIPED:** clear the stock (orders and blueprints kept or cleared, as the user picks);
+  - **MOVED TO NEW HOME:** move every station's stock to one place the user picks, the same as MOVE ALL, but for all
+    stations;
+  - **NOTHING CHANGED:** keep everything.
+
+  Keep a backup of `cache/stash.json` from before the choice, with an UNDO. Never change anything without the user's
+  answer.
+- [x] **Windowed version for any monitor** (built 2026-12-13, `panel-window.ps1`): a normal window you can move and
+  resize on any monitor, remembers its spot, never takes the keyboard from the game. Customizer › Display ›
+  *How you use the panel*: where it shows (Edge / window on a monitor / no window), how it starts (with the game /
+  own shortcut with tray icon / by hand), keep on top. **Still wanted:** testers with other monitor layouts and
+  Windows display scaling (125 %, 150 %), and touch on a non-Edge touchscreen.
+- [x] **Stream Deck keys** (built 2026-12-13, `streamdeck/com.redbat10.scpanel.sdPlugin`, `deck.js`): a Stream Deck
+  plugin; each key = one panel button, presses through the bridge's `/api/press` and lights up like the panel button
+  (`/api/deck`, shared `flags.js`). Works with no panel window (choose *No window*). **Still wanted:** testers with a
+  real Stream Deck / Stream Deck +, and a one-click "export the whole page as a Stream Deck profile" on top of the
+  per-key picker (Elgato's `.streamDeckProfile` format).
+- [ ] **The panel window as an Edge Board companion app** (optional, off by default), like the Warchest window.
 - [ ] **Prices / best place to sell** for ores in stock. Check the data source's terms first (UEX or similar).
 - [ ] **Ship-mining ore bags:** nothing about them shows up in the logs we've seen. If you find a log line or telemetry
   field for them, open an issue.
 
 ## Waiting on Star Citizen (CIG)
-- [ ] **Current location from telemetry,** for the RS table's "where you are", once 5.0 telemetry is switched back on.
-  The 4.x live telemetry has no location.
+- [ ] **Use the 5.0 telemetry location** for the MINING card's and RS table's "where you are". 5.0 LIVE sends it, so
+  this one is ready to build.
+  - The data is `actor.state.location.hierarchy`, e.g. Nyx System › Nyx › People's Service Station Delta, plus
+    `jurisdiction`.
+  - While seated in a ship, the game only sends the system. Keep the last detailed place until the system changes, and
+    show it as "last at …".
+  - The names need matching to the mining data's place names.
 - [ ] **Inventory amounts and quality in the log.** Today the log has item moves but no amounts or quality, and drops
   outside the inventory screen have no target, which is why the scans exist.
 
@@ -83,3 +95,18 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
   (`gamelog.js`)
 - [ ] **Game data typos:** a few quality modifiers say ×9 where ×0.9 is meant. The panel flags them as "game data looks
   wrong" instead of guessing; a table of known fixes would be nicer. (`modLine` in `mfd.html`)
+
+## Stream Deck = the Edge's buttons, window = information (2026-12-13)
+- [x] Auto keys follow the panel page; groups as folders (All Emotes), More key, page key (tap = next tab, hold = Auto)
+- [x] Spare keys = info only (Breathable / Not breathable, Oxygen, Health, Outside temp)
+- [x] Ready-made profiles in the plugin: Virtual, 15, 32, Mini, Neo, Plus (tools/make-deck-profiles.js)
+- [x] Deck relay (deck-relay.js): STASH / HAULING tabs, + NEW ORDER, forms (boxes, keypad, CAPTURE, DRAW BOX, SAVE, CANCEL) on the deck
+- [x] Monitor window shows everything like the Edge (user's choice); "information only" is an opt-out tick box (windowButtons:false)
+- [x] Deck in a form: only CANCEL / DRAW BOX / CAPTURE / SAVE / Next box / Keypad; places, methods and ores stay in the window
+- [x] Window takes the keyboard when a form box is picked or when you click it; gives it back on SAVE / CANCEL / Esc
+- [x] Stack size only when adding ores from your inventory (not in refinery forms)
+- [x] In-game: deck colours change per ship (Mustang = CNOU), DRAW BOX works
+- [ ] In-game: Breathable flips; number pad typing in the window; refinery capture of a completed order (read 1 of 3 live, 3 of 3 on the Dec 10 picture: check what was grabbed)
+- [ ] Only one panel at a time: when the monitor window starts, close the Edge Board's SC page (both got every deck tap)
+- [ ] Edge host: number keys into forms like the window
+- [ ] Testers wanted: real 15-key / XL / Mini / Neo / Plus (do the bundled profiles import?)

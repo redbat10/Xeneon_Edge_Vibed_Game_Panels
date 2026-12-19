@@ -10,10 +10,11 @@ const FILE = path.join(__dirname, 'cache', 'mining-data.json');
 const GROUPS = { SpaceShip_Mineables: 'ship', GroundVehicle_Mineables: 'roc', FPS_Mineables: 'fps', 'FPS mineables': 'fps' };
 const TIERS = ['Legendary', 'Epic', 'Rare', 'Uncommon', 'Common'];
 
-// "Quantainium (Raw)" -> "Quantanium", "Raw Silicon" -> "Silicon", "Hephaestanite (R)" -> "Hephaestanite"
+// "Quantainium (Raw)" -> "Quantainium", "Raw Silicon" -> "Silicon", "Hephaestanite (R)" -> "Hephaestanite"
+// One spelling for Quantainium everywhere (screen scans, stash, ore chips): the data also has "Quantanium".
 function oreName(s) {
   s = String(s || '').replace(/\s*\((Raw|Ore|R)\)\s*$/i, '').replace(/^Raw\s+/i, '').trim();
-  return s === 'Quantainium' ? 'Quantanium' : s;
+  return s === 'Quantanium' ? 'Quantainium' : s;
 }
 
 // resources.json + locations.json (+ version string) -> the compact table the panel uses
@@ -134,7 +135,8 @@ function itemStats(it) {
 function addStats(recs, lists) {
   const want = new Set(Object.values(recs).map(r => r.cls).filter(Boolean)), found = {};
   for (const list of lists) if (Array.isArray(list)) for (const it of list) { const c = String(it && it.className || '').toLowerCase(); if (want.has(c) && !found[c]) found[c] = itemStats(it); }
-  let n = 0; for (const r of Object.values(recs)) { const st = found[r.cls]; if (st) { r.stats = st.stats; if (st.grade) r.what = r.what.replace(/Grade [A-D]/, st.grade); if (st.cls) r.what += ' · ' + st.cls; if (st.mfr) r.mfr = st.mfr; n++; } }
+  // a class found in an earlier file keeps those stats (else " · Military" was added twice)
+  let n = 0; for (const r of Object.values(recs)) { const st = !r.stats && found[r.cls]; if (st) { r.stats = st.stats; if (st.grade) r.what = r.what.replace(/Grade [A-D]/, st.grade); if (st.cls) r.what += ' · ' + st.cls; if (st.mfr) r.mfr = st.mfr; n++; } }
   return n;
 }
 function recipes(list) {
@@ -146,29 +148,33 @@ function recipes(list) {
     unit: n.Kind === 'resource' ? 'SCU' : 'pcs', minQ: Number(n.MinQuality) || 0 } : null;
   const firstLeaf = n => leaf(n) || (n && (n.Children || []).map(firstLeaf).find(Boolean)) || null;
   function parts(g) {
-    const kids = g.Children || [], need = Number(g.RequiredCount) || kids.length;
+    if (!g) return [];
+    const kids = (g.Children || []).filter(Boolean), need = Number(g.RequiredCount) || kids.length;
     if (kids.every(k => leaf(k))) return [{ name: String(g.Name || g.Key || 'Part').slice(0, 40), choose: Math.min(need, kids.length), options: kids.map(leaf), mods: mods(g) }];
     if (need >= kids.length) return kids.flatMap(k => leaf(k) ? [{ name: String(g.Name || 'Part').slice(0, 40), choose: 1, options: [leaf(k)], mods: mods(g) }] : parts(k));
     return [{ name: kids.map(k => k.Name).filter(Boolean).slice(0, 3).join(' / ').slice(0, 60) || 'Pick', choose: need,
       options: kids.map(k => { const l = firstLeaf(k); return l && { ...l, part: String(k.Name || '').slice(0, 40), mods: mods(k) }; }).filter(Boolean) }];
   }
-  for (const b of list) {
+  for (const b of list) try {   // one odd blueprint is skipped, not the whole list
     const n = b && b.Output && b.Output.Name, t = b && b.Tiers && b.Tiers[0];
     if (!n || !t || !t.Requirements || out[String(n).toLowerCase()]) continue;
-    const ps = (t.Requirements.Children || []).flatMap(c => leaf(c) ? [{ name: 'Material', choose: 1, options: [leaf(c)] }] : parts(c)).filter(p => p.options.length);
+    const ps = (t.Requirements.Children || []).filter(Boolean).flatMap(c => leaf(c) ? [{ name: 'Material', choose: 1, options: [leaf(c)] }] : parts(c)).filter(p => p.options.length);
     out[String(n).toLowerCase()] = { n: String(n).slice(0, 80), type: String(b.Output.Type || '').slice(0, 40), what: describe(b.Output), cls: String(b.Output.Class || '').toLowerCase().slice(0, 80), secs: Number(t.CraftTimeSeconds) || 0, parts: ps };
-  }
+  } catch { }
   return out;
 }
-function load() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return null; } }
+// a copy saved before the Quantainium spelling was settled still reads with the one spelling
+function load() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8').replace(/"Quantanium"/g, '"Quantainium"')); } catch { return null; } }
 
-// download (only when the user presses Update), process, save; the old copy stays if anything fails
+// download (only when the user presses Update), process, save; the old copy stays if anything fails, and when only a side
+// file (recipes, item stats, cargo names) fails, that part is carried over from the old copy and named in "skipped"
 async function update() {
   const get = async (url, json = true) => {
     const r = await fetch(url, { headers: { 'User-Agent': 'sc-edge-mfd', Accept: json ? 'application/json' : '*/*' }, signal: AbortSignal.timeout(180000) });
     if (!r.ok) throw new Error(url.split('/').slice(-1)[0] + ': HTTP ' + r.status);
     return r.json();
   };
+  const old = load() || {}, skipped = [];
   let version = 'unknown';
   try { const c = await get(`https://api.github.com/repos/${REPO}/commits?per_page=1`); version = String(c[0].commit.message).split('\n')[0].slice(0, 60); } catch { }
   const [res, loc, com] = await Promise.all([get(RAW + 'resources.json'), get(RAW + 'locations.json'), get(RAW + 'commodities.json').catch(() => null)]);
@@ -177,13 +183,19 @@ async function update() {
   // commodity codes -> names: the game log names sold/bought cargo only by its code (hauling tab, logbook)
   // blueprint recipes (what each craft needs) for the STASH page; the panel only shows the ones you have received
   try { const bp = await get(`https://raw.githubusercontent.com/${REPO}/master/blueprints.json`); if (Array.isArray(bp)) d.recipes = recipes(bp); } catch { }
+  if (!d.recipes || !Object.keys(d.recipes).length) { skipped.push('recipes'); delete d.recipes; if (old.recipes) d.recipes = old.recipes; }
   // base stats + class (Military, Ballistic...) for the crafted items: two bigger files (about 16 + 28 MB), only what the panel shows is kept
-  if (d.recipes) for (const f of ['ship-items.json', 'fps-items.json']) { try { addStats(d.recipes, [await get(`https://raw.githubusercontent.com/${REPO}/master/${f}`)]); } catch { } }
+  else {
+    let statsLost = false;
+    for (const f of ['ship-items.json', 'fps-items.json']) { try { addStats(d.recipes, [await get(`https://raw.githubusercontent.com/${REPO}/master/${f}`)]); } catch { skipped.push(f); statsLost = true; } }
+    if (statsLost && old.recipes) for (const [k, r] of Object.entries(d.recipes)) { const o = old.recipes[k]; if (!r.stats && o && o.stats) { r.stats = o.stats; r.what = o.what; if (o.mfr) r.mfr = o.mfr; } }
+  }
   if (Array.isArray(com)) { d.commodities = {}; for (const c of com) if (c && /^[0-9a-f-]{36}$/i.test(c.UUID || '') && c.Name) d.commodities[String(c.UUID).toLowerCase()] = String(c.Name).slice(0, 60); }
+  else { skipped.push('commodities'); if (old.commodities) d.commodities = old.commodities; }
   if (d.ores.length < 10 || d.locations.length < 5) throw new Error('data looks incomplete (' + d.ores.length + ' ores, ' + d.locations.length + ' places)');
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   fs.writeFileSync(FILE + '.tmp', JSON.stringify(d)); fs.renameSync(FILE + '.tmp', FILE);
-  return { ok: true, version: d.version, ores: d.ores.length, locations: d.locations.length };
+  return { ok: true, version: d.version, ores: d.ores.length, locations: d.locations.length, skipped };
 }
 
 module.exports = { build, load, update, oreName, recipes, addStats, itemStats, FILE };

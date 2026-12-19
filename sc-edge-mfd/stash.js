@@ -23,7 +23,10 @@ function load(file, log = () => { }) {
   if (file) FILE = file;
   D = fresh();
   let raw; try { raw = fs.readFileSync(FILE, 'utf8'); } catch { return D; }   // no file yet: start empty
-  try { const j = JSON.parse(raw.replace(/^\uFEFF/, '')); if (!j || j.v !== 1) throw new Error('unknown format'); D = Object.assign(fresh(), j); }
+  try { const j = JSON.parse(raw.replace(/^\uFEFF/, '')); if (!j || j.v !== 1) throw new Error('unknown format');
+    const d = Object.assign(fresh(), j);   // a hand-edited or half-synced file must not kill the page
+    if (!['orders', 'stock', 'wanted', 'crafts'].every(k => Array.isArray(d[k])) || !d.sales || typeof d.sales !== 'object' || Array.isArray(d.sales)) throw new Error('damaged lists');
+    D = d; }
   catch (e) {   // a damaged file is kept aside (never overwritten) and the page starts empty
     const bad = FILE + '.damaged-' + Date.now(); try { fs.renameSync(FILE, bad); } catch { }
     log('stash file could not be read (' + e.message + '), kept as ' + path.basename(bad));
@@ -40,7 +43,11 @@ const str = (v, n = 60) => { const s = typeof v === 'string' ? v.replace(/[\u000
   return /^(__proto__|constructor|prototype)$/i.test(s) ? '' : s; };
 const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 const id = () => crypto.randomBytes(6).toString('hex');
-const key = n => String(n || '').toLowerCase().replace(/\(ore\)|\(raw\)/g, '').replace(/[^a-z]/g, '').replace('quantanium', 'quantainium');
+const KEYS = new Map();   // key() runs for every stock line on every refresh: remember the answers
+const key = n => { const s = String(n || ''); let k = KEYS.get(s); if (k !== undefined) return k;
+  k = s.toLowerCase().replace(/\(ore\)|\(raw\)/g, '').replace(/[^a-z]/g, '').replace('quantanium', 'quantainium');
+  if (KEYS.size > 5000) KEYS.clear(); KEYS.set(s, k); return k; };
+const unitOf = s => s.unit === 'pcs' ? 'pcs' : 'SCU';
 function cleanOre(o) {
   const name = str(o && o.name, 40), scu = num(o && o.scu, 0.001, 100000);
   if (!name || scu === null) return null;
@@ -112,11 +119,12 @@ function act1(op, j) {
   if (op === 'delStock') { if (!item) return { ok: false }; D.stock = D.stock.filter(s => s !== item); save(); return { ok: true }; }
   if (op === 'sale') {     // a logged sale: take it off your stock, or leave the stock alone
     const k = str(j.key, 120), sale = PENDING.get(k);
-    if (!sale || D.sales[k]) return { ok: false, message: 'Already done' };   // a second tap never takes it twice
+    if (D.sales[k]) return { ok: false, message: 'Already done' };   // a second tap never takes it twice
+    if (!sale) return { ok: false, message: 'Refresh the page and try again' };   // e.g. the bridge restarted since the page loaded
     D.sales[k] = j.take ? 'taken' : 'ignored';
     if (j.take) {
       let left = sale.scu; const here = key(j.here);
-      const mine = D.stock.filter(s => key(s.name) === key(sale.what))
+      const mine = D.stock.filter(s => key(s.name) === key(sale.what) && unitOf(s) === 'SCU')   // sales are in SCU, never pieces
         .sort((a, b) => (key(b.station) === here) - (key(a.station) === here) || a.t.localeCompare(b.t));   // where you are first, oldest first
       for (const s of mine) { if (left <= 0) break; const n = Math.min(s.scu, left); s.scu = r3(s.scu - n); left = r3(left - n); }
       D.stock = D.stock.filter(s => s.scu > 0);
@@ -128,10 +136,9 @@ function act1(op, j) {
     const plan = craftPlan(str(j.bp, 80), j.count, j.picks, str(j.here, 60), j.lots);
     if (!plan.ok) return plan;
     const used = [];
-    for (const m of plan.needs) {
-      let left = m.amt;
-      for (const s of m.lines) { if (left <= 0) break; const n = r3(Math.min(s.scu, left)); s.scu = r3(s.scu - n); left = r3(left - n);
-        used.push({ id: s.id, station: s.station, name: s.name, q: s.q, t: s.t, from: s.from, amt: n }); }
+    for (const m of plan.needs) for (const { s, n } of m.take) {   // craftPlan already shared the lines out between parts
+      if (s.scu < n - 1e-9) throw new Error('stock changed');
+      s.scu = r3(s.scu - n); used.push({ id: s.id, station: s.station, name: s.name, q: s.q, t: s.t, from: s.from, amt: n });
     }
     D.stock = D.stock.filter(s => s.scu > 0);
     D.crafts.push({ id: id(), t: new Date().toISOString(), bp: plan.bp, count: plan.count, used });
@@ -153,53 +160,69 @@ function act1(op, j) {
 }
 
 // ---- crafting: which stock lines a blueprint would use. picks = { partIndex: [optionIndex, ...] } for "pick 2 of 3" parts.
-function linesFor(name, minQ, here) {
-  return D.stock.filter(s => key(s.name) === key(name) && (s.q == null ? minQ <= 1 : s.q >= minQ))
+function linesFor(name, minQ, here, unit) {   // unit: only lines counted the same way (SCU or pieces)
+  return D.stock.filter(s => key(s.name) === key(name) && (!unit || unitOf(s) === unit) && (s.q == null ? minQ <= 1 : s.q >= minQ))
     .sort((a, b) => (key(b.station) === key(here)) - (key(a.station) === key(here)) || (b.q || 0) - (a.q || 0));
 }
-function haveOf(name, minQ) { return r3(linesFor(name, minQ, '').reduce((n, s) => n + s.scu, 0)); }
+function haveOf(name, minQ, unit) { return r3(linesFor(name, minQ, '', unit).reduce((n, s) => n + s.scu, 0)); }
 // your stock of a material grouped by quality and station, best quality first (the craft screen's drop-down)
 const lotKey = s => (s.q == null ? '-' : s.q) + '|' + s.station;
-function lotsOf(name, minQ) {
+function lotsOf(name, minQ, unit) {
   const m = new Map();
-  for (const s of linesFor(name, minQ, '')) { const k = lotKey(s), l = m.get(k) || { key: k, q: s.q, station: s.station, amt: 0 }; l.amt = r3(l.amt + s.scu); m.set(k, l); }
+  for (const s of linesFor(name, minQ, '', unit)) { const k = lotKey(s), l = m.get(k) || { key: k, q: s.q, station: s.station, amt: 0 }; l.amt = r3(l.amt + s.scu); m.set(k, l); }
   return [...m.values()].sort((a, b) => (b.q == null ? -1 : b.q) - (a.q == null ? -1 : a.q) || a.station.localeCompare(b.station));
 }
 function defaultPicks(r) {   // for a pick-k part: the options you have the most of
   const p = {};
-  r.parts.forEach((pt, i) => { if (pt.choose < pt.options.length) p[i] = pt.options.map((o, k) => [k, haveOf(o.name, o.minQ) / (o.amt || 1)]).sort((a, b) => b[1] - a[1]).slice(0, pt.choose).map(x => x[0]); });
+  r.parts.forEach((pt, i) => { if (pt.choose < pt.options.length) p[i] = pt.options.map((o, k) => [k, haveOf(o.name, o.minQ, o.unit) / (o.amt || 1)]).sort((a, b) => b[1] - a[1]).slice(0, pt.choose).map(x => x[0]); });
   return p;
 }
 function craftPlan(bp, count, picks, here, lots) {
-  const r = RECIPES()[String(bp).toLowerCase()];
+  const R = RECIPES(), bk = String(bp).toLowerCase(), r = R && Object.hasOwn(R, bk) ? R[bk] : null;   // never 'constructor' & co.
   if (!r) return { ok: false, message: 'No recipe for ' + bp + ': press Update data on the MINING page' };
   const n = num(count, 1, 50); if (n === null) return { ok: false, message: 'Count must be 1 to 50' };
   const dp = defaultPicks(r), need = new Map();
   r.parts.forEach((pt, i) => {
-    let ks = pt.choose >= pt.options.length ? pt.options.map((_, k) => k) : (picks && Array.isArray(picks[i]) ? picks[i] : dp[i]);
-    ks = [...new Set(ks.map(Number).filter(k => Number.isInteger(k) && k >= 0 && k < pt.options.length))].slice(0, pt.choose);
-    if (ks.length < pt.choose) ks = dp[i];
-    for (const k of ks) { const o = pt.options[k], kk = key(o.name) + '|' + o.minQ, m = need.get(kk) || { name: o.name, minQ: o.minQ, unit: o.unit, amt: 0 };
+    const ch = Math.max(0, Math.min(Number(pt.choose) || 0, pt.options.length));   // data asking to pick more than there are
+    let ks = ch >= pt.options.length ? pt.options.map((_, k) => k) : (picks && Array.isArray(picks[i]) ? picks[i] : dp[i]);
+    ks = [...new Set(ks.map(Number).filter(k => Number.isInteger(k) && k >= 0 && k < pt.options.length))].slice(0, ch);
+    if (ks.length < ch) ks = dp[i] || [];
+    for (const k of ks) { const o = pt.options[k], kk = key(o.name) + '|' + o.minQ + '|' + o.unit, m = need.get(kk) || { name: o.name, minQ: o.minQ, unit: o.unit, amt: 0 };
       m.amt = r3(m.amt + o.amt * n); need.set(kk, m); }
   });
   // a chosen lot (one quality at one station) limits that material to those lines; otherwise best quality first
   const chosen = n => lots && typeof lots === 'object' && typeof lots[key(n)] === 'string' ? lots[key(n)] : '';
-  const needs = [...need.values()].map(m => { const lk = chosen(m.name), all = linesFor(m.name, m.minQ, here);
-    return { ...m, lot: lk, lines: lk ? all.filter(s => lotKey(s) === lk) : all }; });
-  const short = needs.map(m => ({ m, have: r3(m.lines.reduce((a, s) => a + s.scu, 0)) })).filter(x => x.have < x.m.amt);
+  const needs = [...need.values()].map(m => { const lk = chosen(m.name), all = linesFor(m.name, m.minQ, here, m.unit);
+    return { ...m, lot: lk, lines: lk ? all.filter(s => lotKey(s) === lk) : all, take: [] }; });
+  // parts that use the same material share its stock: the strictest quality takes first, each line is used once
+  const left = new Map();
+  for (const m of [...needs].sort((a, b) => (b.minQ || 0) - (a.minQ || 0))) {
+    let want = m.amt;
+    for (const s of m.lines) { if (want <= 0) break; const avail = left.has(s) ? left.get(s) : s.scu, n = r3(Math.min(avail, want));
+      if (n <= 0) continue; left.set(s, r3(avail - n)); want = r3(want - n); m.take.push({ s, n }); }
+    m.want = want;
+  }
+  const short = needs.filter(m => m.want > 0).map(m => ({ m, have: r3(m.amt - m.want) }));
   const lotText = lk => { const [q, st] = [lk.split('|')[0], lk.slice(lk.indexOf('|') + 1)]; return ` from Q${q === '-' ? '?' : q} at ${st}`; };
   if (short.length) return { ok: false, message: 'Not enough: ' + short.map(x => `${x.m.name} needs ${x.m.amt} ${x.m.unit}${x.m.lot ? lotText(x.m.lot) : x.m.minQ > 1 ? ' (Q' + x.m.minQ + '+)' : ''}, you have ${x.have}`).join('; ') };
   return { ok: true, bp: r.n, count: n, needs };
 }
 // a received blueprint with its recipe and what you have of each material
 function recipeView(b) {
-  const r = RECIPES()[String(b.n).toLowerCase()];
+  const R = RECIPES(), bk = String(b.n).toLowerCase(), r = R && Object.hasOwn(R, bk) ? R[bk] : null;
   if (!r) return { n: b.n, t: b.t, recipe: false };
   const dp = defaultPicks(r);
-  const parts = r.parts.map((pt, i) => ({ name: pt.name, choose: pt.choose, mods: pt.mods || [], options: pt.options.map((o, k) => ({ ...o, have: haveOf(o.name, o.minQ), lots: lotsOf(o.name, o.minQ),
+  const parts = r.parts.map((pt, i) => ({ name: pt.name, choose: pt.choose, mods: pt.mods || [], options: pt.options.map((o, k) => ({ ...o, have: haveOf(o.name, o.minQ, o.unit), lots: lotsOf(o.name, o.minQ, o.unit),
     picked: pt.choose >= pt.options.length || (dp[i] || []).includes(k) })) }));
-  let can = 50;
-  for (const pt of parts) for (const o of pt.options) if (o.picked && o.amt > 0) can = Math.min(can, Math.floor(o.have / o.amt + 1e-9));
+  // how many you can make: a material used by several parts is counted once (at each quality level, everything that
+  // needs that level or better must fit in what you have at that level)
+  let can = 50; const mats = new Map();
+  for (const pt of parts) for (const o of pt.options) if (o.picked && o.amt > 0) { const mk = key(o.name) + '|' + o.unit;
+    (mats.get(mk) || mats.set(mk, []).get(mk)).push(o); }
+  for (const list of mats.values()) for (const L of new Set(list.map(o => o.minQ || 0))) {
+    const amt = list.filter(o => (o.minQ || 0) >= L).reduce((n, o) => n + o.amt, 0);
+    can = Math.min(can, Math.floor(haveOf(list[0].name, L, list[0].unit) / amt + 1e-9));
+  }
   return { n: r.n, t: b.t, type: r.type, what: r.what || '', mfr: r.mfr || '', stats: Array.isArray(r.stats) ? r.stats : [], secs: r.secs, recipe: true, parts, can };
 }
 
@@ -208,8 +231,13 @@ let PENDING = new Map();
 function summary(gl) {
   const now = Date.now(), refin = (gl && gl.refinery) || [], trades = (gl && gl.trades) || [];
   // the game's notice names the station only: each notice readies one order there, the one due first that was placed before it
-  const claimed = new Set(), byGame = new Set();
-  for (const o of D.orders.filter(o => o.state === 'running').sort((a, b) => (Date.parse(a.start) + a.mins * 6e4) - (Date.parse(b.start) + b.mins * 6e4))) {
+  // (collected orders keep the notice that came while they ran, so it can't ready the next order there)
+  const claimed = new Set(), byGame = new Set(), dueOf = o => Date.parse(o.start) + o.mins * 6e4;
+  for (const o of D.orders.filter(o => o.state === 'collected' && o.collectedT).sort((a, b) => dueOf(a) - dueOf(b))) {
+    const n = refin.find(e => !claimed.has(e) && key(e.x) === key(o.station) && e.t > o.start && e.t <= o.collectedT);
+    if (n) claimed.add(n);
+  }
+  for (const o of D.orders.filter(o => o.state === 'running').sort((a, b) => dueOf(a) - dueOf(b))) {
     const n = refin.find(e => !claimed.has(e) && key(e.x) === key(o.station) && e.t > o.start);
     if (n) { claimed.add(n); byGame.add(o.id); }
   }
@@ -218,7 +246,7 @@ function summary(gl) {
     const notice = byGame.has(o.id);
     return { ...o, due: new Date(due).toISOString(), left: Math.max(0, Math.round((due - now) / 60000)), ready: o.state === 'running' && (due <= now || !!notice), byGame: !!notice };
   }).sort((a, b) => (a.state === 'collected') - (b.state === 'collected') || a.due.localeCompare(b.due));
-  const have = new Set(D.stock.map(s => key(s.name)));
+  const have = new Set(D.stock.filter(s => unitOf(s) === 'SCU').map(s => key(s.name)));   // sales are in SCU
   PENDING = new Map();
   for (const t of trades) {
     if (t.k !== 'sell' || t.failed || t.t < D.since || !have.has(key(t.what))) continue;
@@ -235,6 +263,7 @@ function summary(gl) {
     pending: [...PENDING.values()].slice(0, 10), wanted: D.wanted, methods: METHODS,
     bps: ((gl && gl.bpList) || []).map(recipeView), crafts: D.crafts.slice(-8).reverse().map(c => ({ id: c.id, t: c.t, bp: c.bp, count: c.count })),
     recipes: Object.keys(RECIPES()).length,
-    stations: [...new Set([...D.orders.map(o => o.station), ...D.stock.map(s => s.station), ...refin.map(e => e.x)])].slice(0, 16) };
+    stations: [...new Set([...D.orders.map(o => [o.start, o.station]), ...D.stock.map(s => [s.t, s.station]), ...refin.map(e => [e.t, e.x])]
+      .sort((a, b) => String(b[0] || '').localeCompare(String(a[0] || ''))).map(x => x[1]))].slice(0, 16) };   // newest first
 }
 module.exports = { load, act, summary, setRecipes, craftPlan, METHODS, _data: () => D };
