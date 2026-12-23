@@ -28,7 +28,8 @@ if ($RemoveTasks) {
   foreach ($n in 'Edge Board - LibreHardwareMonitor', 'Edge Board - HWiNFO') {
     try { if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $n -Confirm:$false; Ok "removed task $n" } } catch { Bad "remove task ${n}: $($_.Exception.Message)" } }
   $pf = Join-Path $env:ProgramFiles 'Edge Board'
-  if (Test-Path $pf) { try { Remove-Item $pf -Recurse -Force; Ok "removed $pf" } catch { Bad "remove ${pf}: $($_.Exception.Message)" } }
+  if (Test-Path $pf) { try { Get-Process LibreHardwareMonitor -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$pf\*" } | Stop-Process -Force; Start-Sleep 1   # our copy runs from there
+           Remove-Item $pf -Recurse -Force; Ok "removed $pf" } catch { Bad "remove ${pf}: $($_.Exception.Message)" } }
 }
 if ($FirewallLhm) {
   try { if (-not (Get-NetFirewallRule -DisplayName 'Block LHM web page from network' -ErrorAction SilentlyContinue)) {
@@ -40,7 +41,7 @@ if ($LhmExe -and $LhmAtLogin) {
         # otherwise any program could swap the exe and get admin at your next log-in. A copy of LHM (and its settings) goes there.
         $lhmSafe = Join-Path $env:ProgramFiles 'Edge Board\LibreHardwareMonitor'
         New-Item -ItemType Directory -Force $lhmSafe | Out-Null
-        Copy-Item (Join-Path (Split-Path $LhmExe) '*') $lhmSafe -Recurse -Force
+        if ((Split-Path $LhmExe).TrimEnd('\') -ne $lhmSafe) { Copy-Item (Join-Path (Split-Path $LhmExe) '*') $lhmSafe -Recurse -Force }   # already that copy: nothing to do
         $LhmExe = Join-Path $lhmSafe (Split-Path $LhmExe -Leaf)
         Ok "LibreHardwareMonitor copied to $lhmSafe (the log-in task starts this copy)"
         $a = New-ScheduledTaskAction -Execute $LhmExe -WorkingDirectory (Split-Path $LhmExe)

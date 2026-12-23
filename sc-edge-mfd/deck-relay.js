@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const FORM_SEL = '[data-fb],[data-ff],[data-fk],[data-fsub],[data-fs],[data-fm],[data-fo],[data-fp],[data-fx],[data-fc],[data-fpk],[data-fdd],[data-flm]';
-  const PAGE_SEL = '.subtab,[data-sv],[data-sf],[data-so],[data-hv],[data-tick],[data-lp],[data-mine]';
+  const PAGE_SEL = '.subtab,[data-sv],[data-sf]:not([data-sf="moveOne"]),[data-so],[data-hv],[data-tick],[data-lp],[data-mine]';
   // group names on the deck, in the order the deck shows them (the most used first)
   const GROUPS = [['fb', 'Actions'], ['ff', 'Boxes'], ['fk', 'Keypad'], ['fsub', 'Scanning'], ['fs', 'Place'], ['fm', 'Method'],
     ['fo', 'Add ore'], ['fp', 'Add ore'], ['fx', 'Remove'], ['fc', 'How many'], ['fpk', 'Parts'], ['fdd', 'Use from'], ['flm', 'Use from'],
@@ -16,7 +16,9 @@
   // Stream Deck keys switched off: the Edge page stops scanning and posting. The monitor window keeps relaying: its own
   // keyboard typing (panel-window.ps1 form watch + /api/deck/tap keys) reads the same surface.
   const off = () => !WIN && typeof DISPLAY !== 'undefined' && DISPLAY.streamDeck !== true;
-  const ID = Math.random().toString(36).slice(2, 10), WIN = /[?&]win=1\b/.test(location.search);   // which panel this is: Edge or the monitor window
+  let ID = ''; try { ID = sessionStorage.getItem('mfd.deckId') || ''; } catch { }   // kept over a reload, so the deck's taps still reach this panel
+  if (!ID) { ID = Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('mfd.deckId', ID); } catch { } }
+  const WIN = /[?&]win=1\b/.test(location.search);   // which panel this is: Edge or the monitor window
   const short = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 26);
   function groupOf(el) { for (const [k, name] of GROUPS) if (el.dataset[k] !== undefined) return name; return 'More'; }
   function collect() {

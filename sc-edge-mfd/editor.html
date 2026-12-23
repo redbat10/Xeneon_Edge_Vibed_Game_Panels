@@ -431,15 +431,25 @@ function inspAbout(root) {
 }
 
 // ---------- top bar ----------
+// the service keeps at most this many: say so instead of dropping the rest while reporting "Saved"
+function tooMuch() {
+  if (C.pages.length > 20) return 'at most 20 pages';
+  for (const p of C.pages) for (const v of p.views ? Object.values(p.views) : [p]) { const t = v.tiles || [];
+    if (t.length > 120) return 'at most 120 items on a page (' + p.label + ')';
+    if (t.some(x => (x.items || []).length > 80)) return 'at most 80 buttons in a folder (' + p.label + ')'; }
+  return '';
+}
 async function save() {
+  const tm = tooMuch(); if (tm) return setStatus('Not saved: ' + tm, 'err');
   setStatus('Saving…'); const r = await H('/api/custom', { method: 'POST', body: JSON.stringify(C) }).catch(e => ({ ok: false, message: e.message }));
   if (!r.ok) return setStatus('Save failed: ' + (r.message || ''), 'err');
-  const m = await fetch('/api/custom').then(x => x.json()); META = m; C = strip(m.custom); SAVED = JSON.stringify(C); setStatus('Saved. The Edge has updated.', 'ok'); renderAll();
+  let m; try { m = await fetch('/api/custom').then(x => x.json()); } catch { return setStatus('Saved, but the panel service stopped answering: reload this page', 'err'); }
+  META = m; C = strip(m.custom); SAVED = JSON.stringify(C); setStatus('Saved. The Edge has updated.', 'ok'); renderAll();
 }
 $('bSave').onclick = save;
 $('bUndo').onclick = () => { if (!dirty() || confirm('Throw away your unsaved changes?')) { C = JSON.parse(SAVED); sel = null; sub = null; renderAll(); setStatus(); } };
 $('bReset').onclick = async () => { if (!confirm('Put EVERYTHING back to the original layout? (Your current version is backed up.)')) return;
-  await H('/api/custom/reset', { method: 'POST', body: '{}' }); SAVED = ''; await load(); setStatus('Back to defaults.', 'ok'); };
+  const r = await H('/api/custom/reset', { method: 'POST', body: '{}' }).catch(e => ({ ok: false, message: e.message })); if (r.ok === false) return setStatus('Reset failed: ' + (r.message || ''), 'err'); SAVED = ''; await load(); setStatus('Back to defaults.', 'ok'); };
 function modal(html) { $('mbox').innerHTML = html + `<div style="margin-top:12px;text-align:right"><button id="mClose">Close</button></div>`; $('modal').classList.add('show'); $('mClose').onclick = () => $('modal').classList.remove('show'); }
 $('bKeys').onclick = async () => {
   if (dirty()) await save();

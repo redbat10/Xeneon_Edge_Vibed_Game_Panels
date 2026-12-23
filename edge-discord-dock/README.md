@@ -49,7 +49,7 @@ You only need **one** of them on your Edge. Every widget can send Discord to:
 While Discord is on the Edge (only then), you also get:
 
 - **Discord stays on top** of the iCUE widgets.
-- **Member list hidden** so chat gets the full width (it comes back when Discord goes up).
+- **Member list hidden** (optional, off at first, English Discord only) so chat gets the full width (it comes back when Discord goes up).
 - **Mouse pointer returns.** Touching Discord makes Windows drag the mouse pointer to your finger. A
   quarter second after you lift your finger the pointer jumps back to where it was on your main screen,
   so it never gets stuck on the Edge. Discord keeps the keyboard, so you can still type.
@@ -120,7 +120,7 @@ In iCUE, select the widget and open its settings.
 | Setting | Default | What it does |
 |---|---|---|
 | Discord goes to | Right third | Which part of the Edge Discord covers |
-| Hide Discord member list while it is down | On | Presses Discord's own "Hide Member List" button when docking, "Show" when undocking (only if it hid it) |
+| Hide Discord member list while it is down | Off | English Discord only. Presses Discord's own "Hide Member List" button when docking, "Show" when undocking (only if it hid it) |
 | Put the mouse back after touching Discord | On | Pointer returns to the main screen after a touch on the Edge |
 | Ctrl+Alt+E moves the mouse between screens | On | Hotkey active while Discord is docked. If another program already uses Ctrl+Alt+E, that one keeps it |
 

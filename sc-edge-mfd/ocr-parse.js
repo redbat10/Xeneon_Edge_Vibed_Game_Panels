@@ -422,7 +422,8 @@ function readInventory(text, opts) {
     let name = lc.length >= 3 ? findName(OUTPUT_NAMES, line, lc) : null, any = false;
     if (!name && opts.anyName) { const m = line.match(/^[^A-Za-z]*([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*)*)/); if (m && m[1].replace(/\s/g, '').length >= 3 && !/^(scu|cscu|q)$/i.test(m[1])) { name = m[1].trim(); any = true; } }
     if (name) out.push({ name, any });
-    const rest = name ? line.slice(Math.max(0, line.toLowerCase().indexOf(name.split(' ').pop().toLowerCase()) + name.split(' ').pop().length)) : line;
+    const lastWord = name ? name.split(' ').pop().toLowerCase() : '', at = name ? line.toLowerCase().indexOf(lastWord) : -1;
+    const rest = at >= 0 ? line.slice(at + lastWord.length) : line;   // name read a little wrong: look at the whole line
     for (const m of rest.matchAll(/(q\s*)?(\d+(?:[.,]\d+)?)\s*(x\b|c?scu)?/gi)) {
       const u = (m[3] || '').toLowerCase();
       out.push({ num: Number(m[2].replace(',', '.')), q: !!m[1], unit: u, dot: /[.,]/.test(m[2]) });

@@ -19,7 +19,7 @@ using System.Collections.Concurrent; using System.Collections.Generic; using Sys
 public class NoFocusHost : Form {
   public IntPtr Child = IntPtr.Zero; public int TopCrop = 0; public string Api = "";
   BlockingCollection<KeyValuePair<int, string>> q = new BlockingCollection<KeyValuePair<int, string>>();   // (when, tap url)
-  bool down = false, touchDown = false;
+  bool down = false, touchDown = false; uint touchId = 0; const int OFF = -9999;   // lifting far off the panel = "never mind": held keys are let go, nothing is pressed
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
@@ -39,13 +39,14 @@ public class NoFocusHost : Form {
         bool up = e.Value.Contains("type=up");
         if (!up && Environment.TickCount - e.Key > 500) continue;
         if (e.Value.Contains("type=move") && q.Count > 0) continue;
-        try { using (var r = http.GetAsync(e.Value).Result) { } } catch { } } });
+        // a lift is tried again until it arrives: a lost one would leave a key held down in the game
+        for (int n = 0; n < (up ? 4 : 1); n++) { try { using (var r = http.GetAsync(e.Value).Result) { if (r.IsSuccessStatusCode) break; } } catch { } if (up) Thread.Sleep(150); } } });
     t.IsBackground = true; t.Start();
   }
   public bool AlwaysShow = false, PinDiscord = false; public Rectangle DiscordRect;
   public void StartWatch() {
     var t = new Thread(() => { var http = new HttpClient(); http.Timeout = TimeSpan.FromSeconds(3); bool? last = null;
-      while (true) {
+      while (true) { try {
         string st = null; try { st = http.GetStringAsync(Api + "/api/state").Result; } catch { }
         // bridge unreachable or not sure yet -> change nothing (don't bounce Discord / hide the MFD mid-game)
         if (st == null || !(st.Contains("\"gameRunning\":true") || st.Contains("\"gameRunning\":false"))) { Thread.Sleep(1500); continue; }
@@ -68,7 +69,7 @@ public class NoFocusHost : Form {
         bool pin = PinDiscord && discordOn;   // also in iCUE-widget mode: Discord floats over the iCUE widgets
         if (pin && run) DiscordToEdge(); else DiscordHome();
         Thread.Sleep(1500);
-      } });
+      } catch { Thread.Sleep(1500); } } });   // one odd moment (Discord closing mid-look) must not end the panel
     t.IsBackground = true; t.Start();
   }
   // Discord: on the Edge while the game runs, back to where it was (main screen) when the game closes.
@@ -92,13 +93,21 @@ public class NoFocusHost : Form {
     } catch { } });
     t.IsBackground = true; t.Start();
   }
+  // Discord's real window: its biggest visible one titled "... - Discord" (Windows' "main window" can be a call pop-out or overlay)
+  [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWindowPid(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
   static IntPtr DiscordWindow() {
-    foreach (var pr in System.Diagnostics.Process.GetProcessesByName("Discord")) { try { if (pr.MainWindowHandle != IntPtr.Zero) return pr.MainWindowHandle; } catch { } }
-    return IntPtr.Zero; }
+    var pids = new HashSet<uint>(); foreach (var pr in System.Diagnostics.Process.GetProcessesByName("Discord")) using (pr) pids.Add((uint)pr.Id);
+    if (pids.Count == 0) return IntPtr.Zero; IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => { uint pid; GetWindowPid(h, out pid); if (!pids.Contains(pid) || !IsWindowVisible(h)) return true;
+      var t = new StringBuilder(300); GetWindowText(h, t, 300); if (!t.ToString().EndsWith("Discord")) return true;
+      RECT r; GetWindowRect(h, out r); long a = (long)(r.R - r.L) * (r.B - r.T); if (a > bestArea) { bestArea = a; best = h; } return true; }, IntPtr.Zero);
+    return best; }
   public Rectangle EdgeRect;
   bool OnEdge(RECT r) { return EdgeRect.Contains((r.L + r.R) / 2, (r.T + r.B) / 2); }
   void DiscordToEdge() {
     IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return;
+    if (IsHungAppWindow(d)) return;   // not responding: moving it now would freeze this loop; try next pass
     RECT r; GetWindowRect(d, out r);
     if (!pinnedThisSession) {
       if (!OnEdge(r)) {                               // remember the home spot (survives restarts)
@@ -115,9 +124,10 @@ public class NoFocusHost : Form {
     if (OnEdge(r) && !IsIconic(d) && (GetWindowLongPtr(d, -20).ToInt64() & 0x8) == 0)
       SetWindowPos(d, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
   }
-  void DiscordHome() {
-    if (!pinnedThisSession) return; pinnedThisSession = false;
-    IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return;
+  public void DiscordHome() {
+    if (!pinnedThisSession) return;
+    IntPtr d = DiscordWindow(); if (d != IntPtr.Zero && IsHungAppWindow(d)) return;   // try next pass
+    pinnedThisSession = false; if (d == IntPtr.Zero) return;
     Members(d, false);   // show the member list again if we hid it
     RECT r; GetWindowRect(d, out r);
     SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // not topmost any more
@@ -173,7 +183,12 @@ public class NoFocusHost : Form {
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
   protected override bool ShowWithoutActivation { get { return true; } }
   protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008; return cp; } }
-  void Fwd(string type, int x, int y) { q.Add(new KeyValuePair<int, string>(Environment.TickCount, Api + "/api/tap?type=" + type + "&x=" + x + "&y=" + y)); }
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+  // client pixels -> page pixels (Chrome draws at the screen's scaling; at 100% they are the same)
+  void Fwd(string type, int x, int y) {
+    double s = 1; try { uint d = GetDpiForWindow(Handle); if (d > 0) s = d / 96.0; } catch { }
+    q.Add(new KeyValuePair<int, string>(Environment.TickCount, Api + "/api/tap?type=" + type + "&x=" + Math.Round(x / s) + "&y=" + Math.Round(y / s)));
+  }
   protected override void WndProc(ref Message m) {
     switch (m.Msg) {
       case 0x0021: m.Result = (IntPtr)3; return;                      // WM_MOUSEACTIVATE -> MA_NOACTIVATE
@@ -184,18 +199,22 @@ public class NoFocusHost : Form {
         uint id = (uint)((long)m.WParam & 0xFFFF); uint type;
         if (GetPointerType(id, out type) && (type == 2 || type == 3)) { // PT_TOUCH, PT_PEN
           long lp = m.LParam.ToInt64(); var sp = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)); var cp = PointToClient(sp);
-          if (m.Msg == 0x0246) { touchDown = true; Fwd("down", cp.X, cp.Y); }
-          else if (m.Msg == 0x0245) { if (touchDown) Fwd("move", cp.X, cp.Y); }
-          else { if (touchDown) { touchDown = false; Fwd("up", cp.X, cp.Y); } }
+          // one finger at a time: a palm or second finger is ignored until the first one lifts (it would let go of a held button)
+          if (m.Msg == 0x0246) { uint t0; if (touchDown && id != touchId) { if (GetPointerType(touchId, out t0)) { m.Result = IntPtr.Zero; return; } Fwd("up", OFF, OFF); }   // the first finger is gone but its lift got lost: end it, or touch would stay dead
+            touchDown = true; touchId = id; Fwd("down", cp.X, cp.Y); }
+          else if (m.Msg == 0x0245) { if (touchDown && id == touchId) Fwd("move", cp.X, cp.Y); }
+          else { if (touchDown && id == touchId) { touchDown = false; Fwd("up", cp.X, cp.Y); } }
           m.Result = IntPtr.Zero; return;
         }
         break;
       }
+      case 0x024C: if (touchDown && ((uint)((long)m.WParam & 0xFFFF)) == touchId) { touchDown = false; Fwd("up", OFF, OFF); } break;   // WM_POINTERCAPTURECHANGED: the lift will never come (panel resized or hidden under the finger)
       case 0x0201: { down = true; Capture = true; var p = Pt(m.LParam); Fwd("down", p.X, p.Y); m.Result = IntPtr.Zero; return; } // LBUTTONDOWN
       case 0x0202: { if (down) { down = false; Capture = false; var p = Pt(m.LParam); Fwd("up", p.X, p.Y); ReturnCursor(); } m.Result = IntPtr.Zero; return; } // LBUTTONUP
+      case 0x0215: if (down) { down = false; Fwd("up", OFF, OFF); } break;   // WM_CAPTURECHANGED: another window (UAC, lock screen, Alt+Tab) took the mouse: the lift will never come
       case 0x0312: { SwapCursor(); m.Result = IntPtr.Zero; return; }        // WM_HOTKEY (Ctrl+Alt+E)
       case 0x0200: { if (down) { var p = Pt(m.LParam); Fwd("move", p.X, p.Y); } m.Result = IntPtr.Zero; return; }             // MOUSEMOVE
-      case 0x0203: { var p = Pt(m.LParam); Fwd("down", p.X, p.Y); down = true; m.Result = IntPtr.Zero; return; }             // double-click = another down
+      case 0x0203: { var p = Pt(m.LParam); down = true; Capture = true; Fwd("down", p.X, p.Y); m.Result = IntPtr.Zero; return; }             // double-click = another down
       case 0x007B: m.Result = IntPtr.Zero; return;                       // WM_CONTEXTMENU: ignore
     }
     base.WndProc(ref m);
@@ -246,11 +265,8 @@ public class NoFocusHost : Form {
 '@
 
 if ($CompileOnly) { 'compiled OK'; exit 0 }
-if ($X -eq [int]::MinValue) {
-  $edge = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.Bounds.Width -eq 2560 -and $_.Bounds.Height -eq 720 } | Select-Object -First 1
-  if (-not $edge) { throw 'XENEON EDGE (2560x720) not found' }
-  $X = $edge.Bounds.X; $Y = $edge.Bounds.Y; $W = $edge.Bounds.Width - $DiscordWidth; $H = $edge.Bounds.Height
-}
+$fixedSpot = $X -ne [int]::MinValue
+# the service first: the iCUE widget and Stream Deck keys need it even when no XENEON EDGE screen is found below
 $base = $Url.TrimEnd('/')
 
 # bridge
@@ -261,6 +277,11 @@ if (-not $up) {
   for ($i = 0; $i -lt 30 -and -not $up; $i++) { Start-Sleep -Milliseconds 300; try { Invoke-RestMethod "$base/api/state" -TimeoutSec 2 | Out-Null; $up = $true } catch {} }
 }
 
+if ($X -eq [int]::MinValue) {
+  $edge = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.Bounds.Width -eq 2560 -and $_.Bounds.Height -eq 720 } | Select-Object -First 1
+  if (-not $edge) { throw 'XENEON EDGE (2560x720) not found' }
+  $X = $edge.Bounds.X; $Y = $edge.Bounds.Y; $W = $edge.Bounds.Width - $DiscordWidth; $H = $edge.Bounds.Height
+}
 # Chrome (own profile, DevTools port on loopback only). Restart it if an old MFD Chrome without the port is running.
 $profileDir = Join-Path $here 'cache\chrome-mfd'
 # reuse the panel's Chrome only if it still shows the panel page (it closes when an old host window is killed)
@@ -272,7 +293,8 @@ if (-not $cdpUp) {
              "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
   if (-not $chrome) { throw 'Google Chrome or Microsoft Edge is needed to draw the panel' }
   Start-Process $chrome -ArgumentList @("--app=$Url", "--user-data-dir=`"$profileDir`"", "--remote-debugging-port=$CdpPort", "--remote-debugging-address=127.0.0.1",
-    "--window-position=$X,$Y", "--window-size=$W,$H", '--no-first-run', '--no-default-browser-check', '--disable-features=Translate', '--overscroll-history-navigation=0')
+    "--window-position=$X,$Y", "--window-size=$W,$H", '--no-first-run', '--no-default-browser-check', '--disable-features=Translate', '--overscroll-history-navigation=0',
+    '--hide-crash-restore-bubble', '--disable-session-crashed-bubble')   # Chrome gets no touch: a restore bubble could never be closed
 }
 $c = [IntPtr]::Zero
 for ($i = 0; $i -lt 80 -and $c -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $c = [NoFocusHost]::FindTop('SC Edge MFD') }
@@ -308,6 +330,13 @@ $host_.StartCursorHelper()
 $host_.QuietTouch()
 "MFD hosted at $X,$Y ${W}x$H (page insets $($host_.Pads())); taps forwarded, focus never taken."
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 2000
-$t.Add_Tick({ if (-not [NoFocusHost]::IsWindow($host_.Child)) { $host_.Close() } })
+$script:lost = $false; $began = Get-Date
+$t.Add_Tick({ if (-not [NoFocusHost]::IsWindow($host_.Child)) { $script:lost = $true; $host_.DiscordHome(); $host_.Close() } })
 $t.Start()
 [System.Windows.Forms.Application]::Run($host_)
+# the panel's Chrome crashed or restarted itself for an update: start again (not when it dies right after starting, over and over)
+if ($script:lost -and -not $fixedSpot -and ((Get-Date) - $began).TotalSeconds -gt 60) {
+  $a = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$here\mfd-host.ps1`" -DiscordWidth $DiscordWidth -Url $Url -CdpPort $CdpPort"
+  if ($AlwaysShow) { $a += ' -AlwaysShow' }; if ($PinDiscord) { $a += ' -PinDiscord' }
+  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList $a
+}

@@ -158,6 +158,8 @@ Step '2. Copying files'
 $same = (Resolve-Path $src).Path.TrimEnd('\') -eq [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 if ($same) { Write-Host '  already running from the install folder, nothing to copy' }
 else {
+  # ours to delete later only if it's new, empty or already ours: never a folder you had other things in
+  $ownFolder = -not (Test-Path $InstallDir) -or (Test-Path (Join-Path $InstallDir 'installed-by-installer.txt')) -or @(Get-ChildItem $InstallDir -Force).Count -eq 0
   New-Item -ItemType Directory -Force $InstallDir | Out-Null
   foreach ($i in $items) {
     $p = Join-Path $src $i; $t = Join-Path $InstallDir $i
@@ -170,7 +172,7 @@ else {
 # files from a downloaded zip carry Windows' "came from the internet" mark: clear it, or start-board.vbs can ask at every log-in
 if (-not $same) { Get-ChildItem $InstallDir -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue }
 # marker: the uninstaller only deletes a folder that the installer made (never the unzipped download you ran this from)
-if (-not $same) { Set-Content (Join-Path $InstallDir 'installed-by-installer.txt') "Edge Board $version installed $(Get-Date -Format s). The uninstaller removes this folder." }
+if (-not $same -and $ownFolder) { Set-Content (Join-Path $InstallDir 'installed-by-installer.txt') "Edge Board $version installed $(Get-Date -Format s). The uninstaller removes this folder." }
 
 Step '2b. Your choices'
 $cfgPath = Join-Path $InstallDir 'config.json'
@@ -200,7 +202,7 @@ if ($wantLhm) {
     else { Write-Host '  LibreHardwareMonitor is running: turn on Options > Remote Web Server > Run yourself (settings are only read at its start)' -ForegroundColor Yellow }
     $admin.FirewallLhm = $true; $admin.LhmExe = $lhmExe; $admin.StartNow = $true
     if (Ask '  Start LibreHardwareMonitor when you log in? (a scheduled task, because it needs admin)') { $admin.LhmAtLogin = $true }
-    $cfg.sensors.source = 'auto'
+    SetCfg $cfg.sensors 'source' 'auto'
   } else { Write-Host '  LibreHardwareMonitor not found after install: skipped' -ForegroundColor Yellow }
 }
 if ($wantPM) {
@@ -216,7 +218,7 @@ if ($wantPM) {
     }
   }
   if (Test-Path $pm) {
-    $cfg.sensors.presentmon = $pm; $cfg.sensors.fps = 'auto'
+    SetCfg $cfg.sensors 'presentmon' $pm; SetCfg $cfg.sensors 'fps' 'auto'
     Write-Host '  PresentMon reads frame timing from Windows, which needs admin, or you in the "Performance Log Users" group.'
     if (Ask '  Add you to "Performance Log Users"? (sign out and in once afterwards)') { $admin.PerfLogUser = "$env:USERDOMAIN\$env:USERNAME" }
   }
@@ -232,7 +234,7 @@ if ($wantHw) {
     $admin.HwInfoExe = $hwExe; $admin.StartNow = $true; $admin.RestartScript = Join-Path $InstallDir 'tools\restart-hwinfo.ps1'
     Write-Host '  Free HWiNFO stops sharing its sensors after 12 hours; a scheduled task can start it at log-in and restart it every 11 hours.'
     if (Ask '  Set that up?') { $admin.HwInfoAtLogin = $true }
-    $cfg.sensors.source = 'hwinfo'; $cfg.sensors.fps = 'hwinfo'
+    SetCfg $cfg.sensors 'source' 'hwinfo'; SetCfg $cfg.sensors 'fps' 'hwinfo'
   } else { Write-Host '  HWiNFO not found after install: skipped' -ForegroundColor Yellow }
 }
 # UTF-8 without a BOM (Windows PowerShell's -Encoding UTF8 adds one)

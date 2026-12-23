@@ -227,7 +227,8 @@ document.addEventListener('pointerdown', ev => {
 }, true);
 // Dock resizes the board: act when the finger lifts, or the board misses the lift and ignores the next tap
 let pending = null;
-document.addEventListener('pointerup', ev => { if (pending && ev.pointerId === pending.id) { const p = pending; pending = null; fire(p.btn); } });
+document.addEventListener('pointerup', ev => { if (pending && ev.pointerId === pending.id) { const p = pending; pending = null; if (ev.clientX >= 0) fire(p.btn);   // far off the board = the touch was cut off: no press
+  } });
 document.addEventListener('pointercancel', ev => { if (pending && ev.pointerId === pending.id) pending = null; });
 function fire(btn) {
   const act = btn.dataset.act, arg = btn.dataset.arg || null;

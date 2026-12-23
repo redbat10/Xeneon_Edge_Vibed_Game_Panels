@@ -116,7 +116,7 @@ public static class EB {
     public uint firstCursor; public ushort maxContacts; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 520)] public string product; }
   [DllImport("user32.dll")] static extern bool GetPointerDevices(ref uint count, [Out] PDI[] d);
   [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int t, out uint x, out uint y);
-  static string J(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+  static string J(string s) { var b = new StringBuilder("\""); foreach (char c in s ?? "") { if (c == '\\' || c == '"') b.Append('\\').Append(c); else if (c < ' ') b.Append(' '); else b.Append(c); } return b.Append('"').ToString(); }   // a control character in a sensor name must not break the whole answer
   public static string Screens() {
     var touch = new List<string>();
     try { uint n = 0; GetPointerDevices(ref n, null); if (n > 0) { var a = new PDI[n]; if (GetPointerDevices(ref n, a))

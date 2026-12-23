@@ -218,7 +218,7 @@ do admin things, each listed above, and the uninstaller offers to remove the log
 - Only this PC can reach the board: it listens on 127.0.0.1, refuses requests for any other host name (stops websites
   and DNS tricks), and every action needs the board's own request header.
 - Game panels run on their own port with a lock-down policy: no internet, no other local programs, no board settings
-  or app launching. They can press keys only into their own game, only while it's in front, never Windows keys.
+  or app launching. They can press keys only into a game you have a panel for, only while that game is in front, never Windows keys.
 - Packs are checked before installing: no files outside their folder, only page/image/sound files unless the pack
   says it runs a program (and then you're warned).
 - Game icons come from your own game install and stay in `cache\`.

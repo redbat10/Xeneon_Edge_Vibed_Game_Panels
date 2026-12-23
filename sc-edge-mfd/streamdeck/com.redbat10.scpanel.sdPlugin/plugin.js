@@ -19,13 +19,13 @@ const log = (...a) => { try { const fs = require('fs'); try { if (fs.statSync(LO
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
 async function api(pathname, opts = {}) {
-  const r = await fetch(BRIDGE + pathname, { ...opts, headers: { 'x-mfd': '1', 'content-type': 'application/json', ...(opts.headers || {}) }, signal: AbortSignal.timeout(2500) });
+  const r = await fetch(BRIDGE + pathname, { ...opts, headers: { 'x-mfd': '1', 'content-type': 'application/json', ...(opts.headers || {}) }, signal: AbortSignal.timeout(opts.wait || 2500) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return pathname.startsWith('/api/deck/image') ? r.text() : r.json();
 }
 async function press(a, phase, ms) {
   if (!a) return { ok: false };
-  try { const r = await api('/api/press', { method: 'POST', body: JSON.stringify({ a, phase, ...(ms ? { ms } : {}) }) }); return r || { ok: false }; }
+  try { const r = await api('/api/press', { wait: 10000, method: 'POST', body: JSON.stringify({ a, phase, ...(ms ? { ms } : {}) }) }); return r || { ok: false }; }
   catch (e) { return { ok: false, status: 'PANEL_OFF', message: e.message }; }
 }
 
@@ -186,7 +186,7 @@ function layoutAuto() {
     d.label = d.folder !== null ? String(d.folder).replace(/^All /i, '') : pg.label;
     const spare = ((live && live.info) || []).slice();   // Breathable, Oxygen, Health, Outside temp: fill empty keys in that order
     list.forEach(([, k], pos) => {
-      if (navOn && pos === n - 1 && n > 1) { if (k.altTimer) { clearTimeout(k.altTimer); k.altTimer = null; } if (!k.nav) k.changedAt = Date.now(); k.sig = 'nav'; k.nav = true; k.item = null; k.settings = {}; return; }
+      if (navOn && pos === n - 1 && n > 1) { if (k.holding) { press(k.settings.a, 'up'); k.holding = false; } if (k.holdTimer) { clearTimeout(k.holdTimer); k.holdTimer = null; } if (k.altTimer) { clearTimeout(k.altTimer); k.altTimer = null; } if (!k.nav) k.changedAt = Date.now(); k.sig = 'nav'; k.nav = true; k.item = null; k.settings = {}; return; }
       if (k.navTimer) { clearTimeout(k.navTimer); k.navTimer = null; }   // was the page key a moment ago: no late 'back to Auto'
       k.nav = false;
       let it = items[d.sub * per + pos] || null;
@@ -205,6 +205,7 @@ function layoutAuto() {
 }
 function itemLook(k) {   // folder and back keys
   if (!live) return { state: 'offline', label: '', icon: '', why: 'PANEL OFF' };
+  if (live.enabled === false) return { state: 'offline', label: '', icon: '', why: 'KEYS OFF' };
   if (k.item.kind === 'info') { const x = (live.info || []).find(i => i.id === k.item.id); return x ? { state: x.state, label: x.label, icon: x.icon } : { state: 'blank', label: '', icon: '' }; }
   if (k.item.kind === 'back') return { state: 'unknown', label: '◀ Back', icon: '' };
   if (k.item.kind === 'next') return { state: 'unknown', label: 'Next box ▸', icon: '' };
@@ -233,6 +234,7 @@ function openItem(k, alt) {
 function navLook(k) {   // the page key: names the page; lit = following the game (Auto), plain = you picked the page
   const d = dev(k.device);
   if (!live) return { state: 'offline', label: 'SC Panel', icon: '', why: 'PANEL OFF' };
+  if (live.enabled === false) return { state: 'offline', label: 'SC Panel', icon: '', why: 'KEYS OFF' };
   return { state: d.auto ? 'on' : 'off', label: d.label || 'SC Panel', icon: d.icon || '' };
 }
 function navDown(ctx) {   // hold 0.6 s = back to Auto (follow what you're doing again)
@@ -263,6 +265,7 @@ function stopPoll() { if (pollTimer && keys.size === 0) { clearInterval(pollTime
 
 async function keyDown(ctx) {
   const k = keys.get(ctx); if (!k) return; const s = k.settings || {};
+  if (live && live.enabled === false) { send({ event: 'showAlert', context: ctx }); return; }   // switched off in the customizer: nothing acts, not even tabs
   if (k.nav) { if (PAGES) navDown(ctx); else send({ event: 'showAlert', context: ctx }); return; }
   if (k.auto && k.shownSig !== k.sig && Date.now() - (k.changedAt || 0) < 2500) { send({ event: 'showAlert', context: ctx }); return; }   // the key changed and its new picture isn't up yet: don't fire what you can't see
   if (k.item && k.item.kind === 'surf' && k.item.b.alt) { const alt = k.item.b.alt; k.altTimer = setTimeout(() => { k.altTimer = null; openItem(k, alt); }, 600); return; }   // CAPTURE: hold = DRAW BOX

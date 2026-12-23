@@ -20,12 +20,16 @@ python -c "import re;t=open('editor.html',encoding='utf-8').read();open('cache/e
 echo "syntax checks done"
 run gamelog tests/gamelog-test.js
 run stash tests/stash-test.js
+run stash-recipe tests/stash-recipe-test.js
+run late-log tests/late-log-test.js
+run stash-move tests/stash-move-test.js
 run ocr-parse tests/ocr-parse-test.js
 run haul-custom tests/haul-custom-test.js
 run display-settings tests/display-settings-test.js
 run flags tests/flags-test.js cache/bak-2026-12-13/mfd.html
 run deck-plugin tests/deck-plugin-test.js
 run deck-auto tests/deck-auto-test.js
+run press tests/press-test.js
 if [ $RELAY = 1 ]; then echo "open http://127.0.0.1:29440/?win=1 in a browser now, then press Enter"; read -r _; run deck-relay tests/deck-relay-test.js; else echo "skip deck-relay (run with --relay)"; fi
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/stop-bridge.ps1 -Mock > /dev/null 2>&1
 echo "== $fails failed"

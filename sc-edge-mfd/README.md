@@ -42,7 +42,7 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 **STASH › REFINERY**: refinery orders with a countdown; READY when the game log says the order is done.
 ![Refinery orders](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-refinery.png)
 
-**STASH › ORES**: what you hold per station, with quality. MOVE ALL fixes a wrong station.
+**STASH › ORES**: what you hold per station, with quality. MOVE ▸ changes where it is: one line, part of a line or a whole station.
 ![Ores per station](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-ores.png)
 
 **STASH › BLUEPRINTS**: your blueprints from the game logs, what each one is, and whether your stock can craft it.
@@ -144,7 +144,7 @@ in the ship maker's colours, and it follows the panel when you change pages.
    `%APPDATA%\Elgato\StreamDeck\Plugins\` and restart the Stream Deck app (SETUP.cmd offers to do this).
 3. Customizer › Display: tick **Stream Deck keys**.
 4. Pick the ready-made **SC Panel** profile for your deck (Virtual, 15 keys, 32 keys, Mini, Neo, Stream Deck +), or
-   drag **SC Panel › Auto key** onto as many keys as you like. Change the profile any way you want: you can also put
+   drag **SC Panel › Auto key** onto 3 or more keys (with 1 or 2 there is no room for the `More ▸` key). Change the profile any way you want: you can also put
    single **Panel button** keys anywhere.
 
 How the keys work:
@@ -165,7 +165,7 @@ Elgato's app.
 
 The keys talk only to the panel service on your own PC (127.0.0.1). It has to be running: it starts with the panel,
 or choose **No window (Stream Deck keys only)** to start just the service with the game. Keys show **PANEL OFF**
-when it isn't running and **KEYS OFF** when Stream Deck keys are switched off in the customizer.
+when it isn't running (STASH and HAULING keys need the panel itself open) and **KEYS OFF** when Stream Deck keys are switched off in the customizer.
 
 **Testers wanted:** the ready-made profiles for real 15-key, XL (32), Mini, Neo and Stream Deck + hardware were made
 without that hardware. If one doesn't import, please open an issue.
@@ -309,8 +309,12 @@ time.
 - The snapshot is deleted as soon as it has been read.
 - The game must be in borderless windowed mode (the default).
 
-**Fixing places:** tap a station's name (**MOVE ALL ▸**) to move everything listed there to another place, or tap one line
-and pick its place.
+**You moved ore to another place in the game:** tap **MOVE ▸** on STASH › ORES.
+- On a line: that ore only. Change the amount to move just part of it.
+- On a station: everything there, ticked; untick what stayed.
+- Tap where it is now (stations, cities, My ship, My hangar), or **TYPE A NAME** for anywhere else, then SAVE.
+
+This only changes your own list; it can't move anything in the game.
 
 **Blueprint info:**
 - Each blueprint says what it makes: Armor · Heavy · Arms, Ship weapon · Size 3 · Grade A · Military, and so on.

@@ -68,11 +68,16 @@ const pass = new Map();   // per session, this reading: the saved last time and 
 let pendingLoc = null;                                   // a named station inventory request, waiting for its number
 
 function load() {
-  try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8').replace(/^\uFEFF/, '')); if (j && j.v === 2) M = Object.assign(fresh(), j); } catch { }
+  let raw; try { raw = fs.readFileSync(FILE, 'utf8'); } catch { return; }   // no file yet
+  try { const j = JSON.parse(raw.replace(/^\uFEFF/, '')), f = fresh(); if (!j || j.v !== 2) return; const m = Object.assign(fresh(), j);
+    for (const k of Object.keys(f)) if (f[k] && typeof f[k] === 'object' && (!m[k] || typeof m[k] !== 'object' || Array.isArray(f[k]) !== Array.isArray(m[k]))) throw new Error('wrong ' + k);
+    M = m; }
+  catch (e) { try { fs.copyFileSync(FILE, FILE + '.damaged'); } catch { } logf('gamelog file could not be used (' + e.message + '), copy kept: reading the logs again'); }
 }
 function save() {
-  clearTimeout(saveTimer);
+  if (saveTimer) return;   // at most every 4 s, also when the log never goes quiet
   saveTimer = setTimeout(() => {
+    saveTimer = null;
     try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(M)); fs.renameSync(FILE + '.tmp', FILE); }
     catch (e) { logf('gamelog save failed:', e.message); }
   }, 4000);
@@ -81,13 +86,15 @@ function changed() { version++; if (backfill.running) return; save(); onChange(v
 
 // ---------------------------------------------------------------- one line
 const clip = (s, n = 120) => String(s == null ? '' : s).slice(0, n);
-const pushCap = (arr, item, cap) => { arr.push(item); if (arr.length > cap) arr.splice(0, arr.length - cap); };
+// kept in time order (an old log can be read late), so the cap always drops the oldest
+const addSorted = (arr, item) => { let i = arr.length; while (i > 0 && arr[i - 1].t > item.t) i--; arr.splice(i, 0, item); };
+const pushCap = (arr, item, cap) => { addSorted(arr, item); if (arr.length > cap) arr.splice(0, arr.length - cap); };
 const seenKey = new Set();                               // events already recorded (a restarted bridge re-reads the live log)
 const evKey = e => e.t + '|' + e.k + '|' + (e.x || '') + '|' + (e.n || '');
 function addEvent(e) {
   const k = evKey(e);
   if (seenKey.has(k)) return false; seenKey.add(k);
-  M.events.push(e);
+  addSorted(M.events, e);
   if (M.events.length > CAP.events) for (const x of M.events.splice(0, M.events.length - CAP.events)) seenKey.delete(evKey(x));   // keep the set small
   return true;
 }
@@ -192,7 +199,7 @@ function line(raw, key) {
   if ((m = /Commodity Transaction Response Error.*?result\[(\w+)\].*?type\[(Selling|Buying)\]/.exec(raw))) {
     // the game only writes a line when a trade fails: drop the trade asked for just before
     const k = m[2] === 'Selling' ? 'sell' : 'buy', ms = Date.parse(t);
-    for (let i = M.trades.length - 1; i >= 0; i--) { const o = M.trades[i]; if (ms - Date.parse(o.t) > 15000) break;
+    for (let i = M.trades.length - 1; i >= 0; i--) { const o = M.trades[i]; if (o.t > t) continue; if (ms - Date.parse(o.t) > 15000) break;
       if (o.k === k && !o.failed) { o.failed = clip(m[1], 40); changed(); break; } }
     return;
   }
@@ -348,6 +355,6 @@ function start(opts) {
   load(); rebuildSeen();
   if (opts.liveDir && opts.history !== false) startBackfill(opts.liveDir);
 }
-function flush() { clearTimeout(saveTimer); try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(M)); fs.renameSync(FILE + '.tmp', FILE); } catch { } }
+function flush() { clearTimeout(saveTimer); saveTimer = null; try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(M)); fs.renameSync(FILE + '.tmp', FILE); } catch { } }
 
 module.exports = { startBackfill, start, feed, liveReset, summary, setManual, flush, objectiveParts, MARK_RE, _line: line, _state: () => M, _reset: () => { M = fresh(); rebuildSeen(); } };

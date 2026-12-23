@@ -40,7 +40,7 @@ function Lnk($path, $target, $args_, $desc, $icon) {
 }
 function StopHelper {
   try { Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:29432/up' -TimeoutSec 3 | Out-Null; Start-Sleep 3 } catch {}   # Discord back first (and its member list)
-  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*-File*\dock.ps1*' } |
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $c = $_.CommandLine; $c -and @($InstallDir, $PSScriptRoot | Where-Object { $c.IndexOf((Join-Path $_ 'dock.ps1'), [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "  stopped running helper (process $($_.ProcessId))" }
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # edge-touch: keep XENEON EDGE touches on the Edge (X11). Part of Edge Board (Unlicense).
 #
-#   edge-touch on        map the touchscreen to the Edge only; with "touch_own_pointer" (default on) touch also
+#   edge-touch on        map the touchscreen to the Edge only; with "touch_own_pointer" (default off) touch also
 #                        gets its own pointer, so games that hold the mouse (for example in combat) can't swallow taps
 #   edge-touch off       undo: touch spans the whole desktop again (Linux default)
 #   edge-touch mpx-on    give touch its OWN pointer, so touching the Edge never moves your mouse
@@ -47,7 +47,7 @@ case "${1:-status}" in
       xinput list --short "$id" | grep -q "floating slave" && xinput reattach "$id" "Virtual core pointer"
     done
     [ -n "$OUTPUT" ] || { echo "edge-touch: couldn't find the Edge screen (2560x720). Set EDGE_OUTPUT."; exit 1; }
-    if [ "$(conf touch_own_pointer True)" != False ]; then
+    if [ "$(conf touch_own_pointer False)" != False ]; then
       xinput list --name-only | grep -qx "Edge pointer" || xinput create-master Edge
       for id in $IDS; do xinput reattach "$id" "Edge pointer"; done
     fi

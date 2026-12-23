@@ -7,19 +7,22 @@ const p4k = require('./p4k');
 const { parseCryXml, parseTextXml } = require('./cryxml');
 
 // ---------- bindings ----------
+// a finished .tmp file takes the real file's place; if another program (antivirus, backup) holds the real one, write into it instead
+function swapIn(file, data) { fs.writeFileSync(file + '.tmp', data); try { fs.renameSync(file + '.tmp', file); } catch { fs.writeFileSync(file, data); try { fs.unlinkSync(file + '.tmp'); } catch { } } }
 function loadBindings(scDir, channel, cacheDir) {
   const chDir = path.join(scDir, channel);
   const p4kPath = path.join(chDir, 'Data.p4k');
   const st = fs.statSync(p4kPath);
   const cache = path.join(cacheDir, `defaultProfile-${channel}-${st.size}.xml`);
   let raw;
-  if (fs.existsSync(cache)) raw = fs.readFileSync(cache);
-  else { raw = p4k.extract(p4kPath, 'Data/Libs/Config/defaultProfile.xml'); fs.mkdirSync(cacheDir, { recursive: true }); fs.writeFileSync(cache, raw); }
-  const prof = parseCryXml(raw) || parseTextXml(raw.toString('utf8'));
+  const read = () => { raw = p4k.extract(p4kPath, 'Data/Libs/Config/defaultProfile.xml'); fs.mkdirSync(cacheDir, { recursive: true }); swapIn(cache, raw); };
+  const parse = () => { const p = parseCryXml(raw) || parseTextXml(raw.toString('utf8')); if (!p || !p.children || !p.children.some(c => c.tag === 'actionmap')) throw new Error('no actions in defaultProfile.xml'); return p; };
+  const cached = fs.existsSync(cache); if (cached) raw = fs.readFileSync(cache); else read();
+  let prof; try { prof = parse(); } catch (e) { if (!cached) throw e; read(); prof = parse(); }   // a damaged copy is read from the game again
   const modes = {};
   const am = prof.children.find(c => c.tag === 'ActivationModes');
   (am ? am.children : []).forEach(m => modes[m.attrs.name] = m.attrs);
-  const actions = {}; // name -> {map, kb, mode}
+  const actions = Object.create(null); // name -> {map, kb, mode}; no built-in names like 'constructor'
   for (const m of prof.children.filter(c => c.tag === 'actionmap')) {
     for (const a of m.children.filter(c => c.tag === 'action')) {
       const name = a.attrs.name;
@@ -159,14 +162,14 @@ while ($true) {
       'R' { [SCK]::ReleaseAll() }
       'S' { [Console]::Out.WriteLine('STATS ' + [SCK]::Stats()); [Console]::Out.Flush() }
       'G' { [SCK]::GameFront($p[1]) }
-      'F' { $fp = [SCK]::ForegroundPid(); $n = ''; try { $n = (Get-Process -Id $fp).ProcessName } catch {}; [Console]::Out.WriteLine('FG ' + $n); [Console]::Out.Flush() }
+      'F' { $fp = [SCK]::ForegroundPid(); $n = ''; try { $n = (Get-Process -Id $fp).ProcessName } catch {}; [Console]::Out.WriteLine('FG ' + $p[1] + ' ' + $n); [Console]::Out.Flush() }
     }
   } catch { [Console]::Out.WriteLine('ERR ' + $_); [Console]::Out.Flush() }
 }`;
 
 class KeySender {
   constructor(log) {
-    this.log = log; this.ready = false; this.waiters = [];
+    this.log = log; this.ready = false; this.dead = false; this.waiters = new Map(); this.asked = 0; this.held = new Set();   // held: what is down right now, so a new helper can let go of it if this one dies
     const enc = Buffer.from(PS_LOOP, 'utf16le').toString('base64');
     this.ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '';
@@ -175,25 +178,25 @@ class KeySender {
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (line === 'READY') { this.ready = true; log('Key sender ready'); }
-        else if (line.startsWith('FG ')) { const w = this.waiters.shift(); if (w) w(line.slice(3)); }
+        else if (line.startsWith('FG ')) { const [, n, name] = /^FG (\d+) ?(.*)$/.exec(line) || []; const w = this.waiters.get(+n); if (w) w(name || ''); }
         else if (line) log('keysender:', line);
       }
     });
     this.ps.stderr.on('data', d => log('keysender err:', String(d).trim()));
-    this.ps.on('exit', c => { this.ready = false; this.waiters.splice(0).forEach(w => w('')); log('Key sender exited', c); });
+    this.ps.on('exit', c => { this.ready = false; this.dead = true; for (const w of [...this.waiters.values()]) w(''); log('Key sender exited', c); });
     // could not start (antivirus, policy) or writing after it died: log it, never take the panel service down
-    this.ps.on('error', e => { this.ready = false; log('Key sender failed:', e.message); });
-    this.ps.stdin.on('error', e => { this.ready = false; log('Key sender pipe:', e.message); });
+    this.ps.on('error', e => { this.ready = false; this.dead = true; log('Key sender failed:', e.message); });
+    this.ps.stdin.on('error', e => { this.ready = false; this.dead = true; log('Key sender pipe:', e.message); });
   }
   send(cmd) { if (this.ps.exitCode === null && !this.ps.killed) try { this.ps.stdin.write(cmd + '\n'); } catch (e) { this.log('Key sender write:', e.message); } }
-  down(combo) { this.send(`D ${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`); }
-  up(combo) { this.send(`U ${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`); }
-  // the front window's process name; a query that times out is removed, so late replies can't go to the wrong caller
+  down(combo) { const c = `${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`; this.held.add(c); this.send('D ' + c); }
+  up(combo) { const c = `${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`; if (!this.dead && this.ps.exitCode === null) this.held.delete(c); this.send('U ' + c); }   // helper gone: stays on the list for the next one
+  // the front window's process name; every question has a number, so a late answer never goes to a newer question
   foreground() {
     return new Promise(r => {
-      const w = v => { clearTimeout(t); r(v); };
-      const t = setTimeout(() => { const i = this.waiters.indexOf(w); if (i >= 0) this.waiters.splice(i, 1); r(''); }, 1500);
-      this.waiters.push(w); this.send('F');
+      const n = ++this.asked, w = v => { clearTimeout(t); this.waiters.delete(n); r(v); };
+      const t = setTimeout(() => w(''), 1500);
+      this.waiters.set(n, w); this.send('F ' + n);
     });
   }
   async tap(combo, holdMs, times = 1) {
@@ -202,14 +205,15 @@ class KeySender {
       if (t < times - 1) await sleep(70);
     }
   }
-  releaseAll() { this.send('R'); }
+  takeOver(old) { for (const c of old.held) this.send('U ' + c); old.held.clear(); old.stop(); }   // the old helper died with keys down
+  releaseAll() { this.held.clear(); this.send('R'); }
   // Release everything, close stdin so the helper exits by itself; force-kill only as a last resort.
   stop() { try { this.send('R'); this.ps.stdin.end(); setTimeout(() => { try { this.ps.kill(); } catch { } }, 1500).unref(); } catch { } }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Mouse-axis defaults that have a wheel equivalent.
-const WHEEL_ALIAS = { v_increase_mining_throttle: 'mwheel_up', v_decrease_mining_throttle: 'mwheel_down',
+const WHEEL_ALIAS = { __proto__: null, v_increase_mining_throttle: 'mwheel_up', v_decrease_mining_throttle: 'mwheel_down',
   v_salvage_increase_beam_spacing: 'mwheel_up', v_salvage_decrease_beam_spacing: 'mwheel_down' };
 
 // ---------- "Set up keys": give unbound panel actions a free keyboard combo in actionmaps.xml ----------
@@ -225,7 +229,7 @@ function planBindings(bindings, actionNames) {
   const plan = [];
   for (const name of actionNames) {
     const a = bindings.actions[name];
-    if (!a || parseCombo(a.kb) || WHEEL_ALIAS[name]) continue;
+    if (!a || a.map === '?' || !/^[\w.-]+$/.test(name + a.map) || parseCombo(a.kb) || WHEEL_ALIAS[name]) continue;
     const combo = pool.shift(); if (!combo) break;
     plan.push({ action: name, map: a.map, kb: combo });
   }
@@ -253,7 +257,7 @@ function applyBindings(scDir, channel, plan) {
       xml = xml.replace(/(\s*)<\/ActionProfiles>/, nl + '  <actionmap name="' + p.map + '">' + nl + '   <action name="' + p.action + '">' + nl + '    ' + rebind + nl + '   </action>' + nl + '  </actionmap>$1</ActionProfiles>');
     }
   }
-  fs.writeFileSync(file, xml);
+  swapIn(file, xml);   // swapped in whole: never half a keybind file
   return { file, backup, count: plan.length };
 }
 

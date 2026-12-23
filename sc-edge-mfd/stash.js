@@ -18,14 +18,18 @@ let RECIPES = () => ({});   // set by bridge.js: blueprint recipes from the mini
 function setRecipes(fn) { RECIPES = fn; }
 const r3 = n => Math.round(n * 1000) / 1000;
 let D = fresh();
+let UNREAD = false;   // the file is there but could not be read (another program holds it): never save over it
 
 function load(file, log = () => { }) {
   if (file) FILE = file;
   D = fresh();
-  let raw; try { raw = fs.readFileSync(FILE, 'utf8'); } catch { return D; }   // no file yet: start empty
+  let raw; UNREAD = false;
+  try { raw = fs.readFileSync(FILE, 'utf8'); } catch (e) { UNREAD = e.code !== 'ENOENT'; if (UNREAD) log('stash file is busy (' + e.code + '): it is read again at the next tap'); return D; }   // no file yet: start empty
   try { const j = JSON.parse(raw.replace(/^\uFEFF/, '')); if (!j || j.v !== 1) throw new Error('unknown format');
     const d = Object.assign(fresh(), j);   // a hand-edited or half-synced file must not kill the page
     if (!['orders', 'stock', 'wanted', 'crafts'].every(k => Array.isArray(d[k])) || !d.sales || typeof d.sales !== 'object' || Array.isArray(d.sales)) throw new Error('damaged lists');
+    const row = x => x && typeof x === 'object'; for (const s of d.stock) if (row(s)) { s.name = String(s.name || '?'); s.station = String(s.station || 'Unknown'); s.t = String(s.t || new Date().toISOString()); s.scu = Number(s.scu) || 0; }
+    d.stock = d.stock.filter(row); d.orders = d.orders.filter(o => row(o) && !isNaN(Date.parse(o.start)) && Number.isFinite(o.mins)); d.crafts = d.crafts.filter(c => row(c) && Array.isArray(c.used));   // hand-edited lines
     D = d; }
   catch (e) {   // a damaged file is kept aside (never overwritten) and the page starts empty
     const bad = FILE + '.damaged-' + Date.now(); try { fs.renameSync(FILE, bad); } catch { }
@@ -47,6 +51,9 @@ const KEYS = new Map();   // key() runs for every stock line on every refresh: r
 const key = n => { const s = String(n || ''); let k = KEYS.get(s); if (k !== undefined) return k;
   k = s.toLowerCase().replace(/\(ore\)|\(raw\)/g, '').replace(/[^a-z]/g, '').replace('quantanium', 'quantainium');
   if (KEYS.size > 5000) KEYS.clear(); KEYS.set(s, k); return k; };
+// stations keep their digits: CRU-L1 is not CRU-L5. "HUR-L1" also matches a longer name for it ("HUR-L1 Green Glade Station")
+const placeKey = n => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const samePlace = (a, b) => { a = placeKey(a); b = placeKey(b); if (a === b) return true; if (a.length > b.length) [a, b] = [b, a]; return a.length >= 4 && b.startsWith(a) && !/\d/.test(b[a.length]); };
 const unitOf = s => s.unit === 'pcs' ? 'pcs' : 'SCU';
 function cleanOre(o) {
   const name = str(o && o.name, 40), scu = num(o && o.scu, 0.001, 100000);
@@ -57,6 +64,7 @@ function cleanOre(o) {
 
 // ---- changes from the panel; each returns { ok, message? }. If saving fails, the change is undone.
 function act(op, j) {
+  if (UNREAD) { load(); if (UNREAD) return { ok: false, message: 'Your stash file is in use by another program: try again in a moment' }; }
   const before = JSON.stringify(D);
   try { return act1(op, j); }
   catch (e) { D = JSON.parse(before); return { ok: false, message: 'Could not save: ' + e.message }; }
@@ -116,6 +124,18 @@ function act1(op, j) {
     if (!n) return { ok: false, message: 'Nothing listed at ' + from };
     save(); return { ok: true, message: 'Moved ' + n + ' line' + (n > 1 ? 's' : '') + ' to ' + to };
   }
+  if (op === 'moveItems') {   // chosen lines (or part of a line) go to another place: { to, items: [{ id, scu }] }
+    const to = str(j.to, 60), list = (Array.isArray(j.items) ? j.items : []).slice(0, 500).map(x => ({ s: D.stock.find(s => s.id === (x && x.id)), n: num(x && x.scu, 0.001, 100000) }));
+    if (!to) return { ok: false, message: 'Pick the place it is at now' };
+    if (!list.length) return { ok: false, message: 'Tick what you moved' };
+    if (new Set(list.map(x => x.s)).size !== list.length || list.some(x => !x.s)) return { ok: false, message: 'Your stock changed meanwhile: open this again' };
+    if (list.some(x => x.n === null || x.n > x.s.scu + 1e-9)) return { ok: false, message: 'You can only move what you have there' };
+    if (list.every(x => x.s.station === to)) return { ok: false, message: 'It is already listed at ' + to };
+    for (const { s, n } of list) { if (s.station === to) continue;
+      if (n >= s.scu - 1e-9) s.station = to;
+      else { s.scu = r3(s.scu - n); D.stock.push({ ...s, id: id(), station: to, scu: r3(n) }); } }
+    save(); return { ok: true, message: 'Moved to ' + to };
+  }
   if (op === 'delStock') { if (!item) return { ok: false }; D.stock = D.stock.filter(s => s !== item); save(); return { ok: true }; }
   if (op === 'sale') {     // a logged sale: take it off your stock, or leave the stock alone
     const k = str(j.key, 120), sale = PENDING.get(k);
@@ -123,9 +143,9 @@ function act1(op, j) {
     if (!sale) return { ok: false, message: 'Refresh the page and try again' };   // e.g. the bridge restarted since the page loaded
     D.sales[k] = j.take ? 'taken' : 'ignored';
     if (j.take) {
-      let left = sale.scu; const here = key(j.here);
+      let left = sale.scu; const here = placeKey(j.here);
       const mine = D.stock.filter(s => key(s.name) === key(sale.what) && unitOf(s) === 'SCU')   // sales are in SCU, never pieces
-        .sort((a, b) => (key(b.station) === here) - (key(a.station) === here) || a.t.localeCompare(b.t));   // where you are first, oldest first
+        .sort((a, b) => (placeKey(b.station) === here) - (placeKey(a.station) === here) || a.t.localeCompare(b.t));   // where you are first, oldest first
       for (const s of mine) { if (left <= 0) break; const n = Math.min(s.scu, left); s.scu = r3(s.scu - n); left = r3(left - n); }
       D.stock = D.stock.filter(s => s.scu > 0);
     }
@@ -138,7 +158,7 @@ function act1(op, j) {
     const used = [];
     for (const m of plan.needs) for (const { s, n } of m.take) {   // craftPlan already shared the lines out between parts
       if (s.scu < n - 1e-9) throw new Error('stock changed');
-      s.scu = r3(s.scu - n); used.push({ id: s.id, station: s.station, name: s.name, q: s.q, t: s.t, from: s.from, amt: n });
+      s.scu = r3(s.scu - n); used.push({ id: s.id, station: s.station, name: s.name, q: s.q, unit: unitOf(s), t: s.t, from: s.from, amt: n });
     }
     D.stock = D.stock.filter(s => s.scu > 0);
     D.crafts.push({ id: id(), t: new Date().toISOString(), bp: plan.bp, count: plan.count, used });
@@ -148,7 +168,7 @@ function act1(op, j) {
   if (op === 'undoCraft') {   // put the materials of the last craft back
     const c = D.crafts[D.crafts.length - 1]; if (!c) return { ok: false, message: 'Nothing to undo' };
     for (const u of c.used) { const s = D.stock.find(x => x.id === u.id);
-      if (s) s.scu = r3(s.scu + u.amt); else D.stock.push({ id: u.id, station: u.station, name: u.name, scu: u.amt, q: u.q, t: u.t, from: u.from }); }
+      if (s) s.scu = r3(s.scu + u.amt); else D.stock.push({ id: u.id, station: u.station, name: u.name, scu: u.amt, q: u.q, unit: u.unit, t: u.t, from: u.from }); }   // unit: gems are pieces, not SCU
     D.crafts.pop(); save(); return { ok: true, message: 'Put back the materials for ' + c.bp };
   }
   if (op === 'wanted') {
@@ -162,7 +182,7 @@ function act1(op, j) {
 // ---- crafting: which stock lines a blueprint would use. picks = { partIndex: [optionIndex, ...] } for "pick 2 of 3" parts.
 function linesFor(name, minQ, here, unit) {   // unit: only lines counted the same way (SCU or pieces)
   return D.stock.filter(s => key(s.name) === key(name) && (!unit || unitOf(s) === unit) && (s.q == null ? minQ <= 1 : s.q >= minQ))
-    .sort((a, b) => (key(b.station) === key(here)) - (key(a.station) === key(here)) || (b.q || 0) - (a.q || 0));
+    .sort((a, b) => (placeKey(b.station) === placeKey(here)) - (placeKey(a.station) === placeKey(here)) || (b.q || 0) - (a.q || 0));
 }
 function haveOf(name, minQ, unit) { return r3(linesFor(name, minQ, '', unit).reduce((n, s) => n + s.scu, 0)); }
 // your stock of a material grouped by quality and station, best quality first (the craft screen's drop-down)
@@ -177,8 +197,18 @@ function defaultPicks(r) {   // for a pick-k part: the options you have the most
   r.parts.forEach((pt, i) => { if (pt.choose < pt.options.length) p[i] = pt.options.map((o, k) => [k, haveOf(o.name, o.minQ, o.unit) / (o.amt || 1)]).sort((a, b) => b[1] - a[1]).slice(0, pt.choose).map(x => x[0]); });
   return p;
 }
+// a blueprint's recipe by name. The panel shows game names with look-alike quotes and sends them back that way, so
+// 'Arclight "Stormfall" Pistol' is also found without its quotes. (Own keys only: never 'constructor' & co.)
+const bare = s => String(s || '').toLowerCase().replace(/[<>"'`\u2018\u2019\u201c\u201d\u2039\u203a\u02cb]/g, '').replace(/\s+/g, ' ').trim();
+let BARE = { of: null, map: null };
+function findRecipe(name) {
+  const R = RECIPES(); if (!R) return null;
+  const k = String(name).toLowerCase(); if (Object.hasOwn(R, k)) return R[k];
+  if (BARE.of !== R) { BARE = { of: R, map: new Map() }; for (const x of Object.keys(R)) if (!BARE.map.has(bare(x))) BARE.map.set(bare(x), R[x]); }
+  return BARE.map.get(bare(name)) || null;
+}
 function craftPlan(bp, count, picks, here, lots) {
-  const R = RECIPES(), bk = String(bp).toLowerCase(), r = R && Object.hasOwn(R, bk) ? R[bk] : null;   // never 'constructor' & co.
+  const r = findRecipe(bp);
   if (!r) return { ok: false, message: 'No recipe for ' + bp + ': press Update data on the MINING page' };
   const n = num(count, 1, 50); if (n === null) return { ok: false, message: 'Count must be 1 to 50' };
   const dp = defaultPicks(r), need = new Map();
@@ -209,7 +239,7 @@ function craftPlan(bp, count, picks, here, lots) {
 }
 // a received blueprint with its recipe and what you have of each material
 function recipeView(b) {
-  const R = RECIPES(), bk = String(b.n).toLowerCase(), r = R && Object.hasOwn(R, bk) ? R[bk] : null;
+  const r = findRecipe(b.n);
   if (!r) return { n: b.n, t: b.t, recipe: false };
   const dp = defaultPicks(r);
   const parts = r.parts.map((pt, i) => ({ name: pt.name, choose: pt.choose, mods: pt.mods || [], options: pt.options.map((o, k) => ({ ...o, have: haveOf(o.name, o.minQ, o.unit), lots: lotsOf(o.name, o.minQ, o.unit),
@@ -234,11 +264,11 @@ function summary(gl) {
   // (collected orders keep the notice that came while they ran, so it can't ready the next order there)
   const claimed = new Set(), byGame = new Set(), dueOf = o => Date.parse(o.start) + o.mins * 6e4;
   for (const o of D.orders.filter(o => o.state === 'collected' && o.collectedT).sort((a, b) => dueOf(a) - dueOf(b))) {
-    const n = refin.find(e => !claimed.has(e) && key(e.x) === key(o.station) && e.t > o.start && e.t <= o.collectedT);
+    const n = refin.find(e => !claimed.has(e) && samePlace(e.x, o.station) && e.t > o.start && e.t <= o.collectedT);
     if (n) claimed.add(n);
   }
   for (const o of D.orders.filter(o => o.state === 'running').sort((a, b) => dueOf(a) - dueOf(b))) {
-    const n = refin.find(e => !claimed.has(e) && key(e.x) === key(o.station) && e.t > o.start);
+    const n = refin.find(e => !claimed.has(e) && samePlace(e.x, o.station) && e.t > o.start);
     if (n) { claimed.add(n); byGame.add(o.id); }
   }
   const orders = D.orders.filter(o => o.state !== 'collected' || now - Date.parse(o.collectedT) < 3 * 864e5).map(o => {

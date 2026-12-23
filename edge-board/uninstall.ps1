@@ -69,7 +69,7 @@ if ($KeepFiles) { Write-Host "  kept (as asked): $target" }
 elseif (Test-Path $marker) {
   # this script lives in the folder it deletes, so a separate hidden command waits for it to exit, then deletes the folder
   # waits until this window has closed (and the board's Chrome/Node are gone), then tries a few times
-  $cmd = "/c (for /l %i in (1,1,60) do @(tasklist /fi `"PID eq $PID`" | find `"$PID`" >nul && ping -n 2 127.0.0.1 >nul)) & for /l %j in (1,1,5) do @(if exist `"$target`" (rmdir /s /q `"$target`" & ping -n 3 127.0.0.1 >nul))"
+  $cmd = "/c (for /l %i in (1,1,3600) do @(tasklist /fi `"PID eq $PID`" | find `"$PID`" >nul && ping -n 2 127.0.0.1 >nul)) & for /l %j in (1,1,5) do @(if exist `"$target`" (rmdir /s /q `"$target`" & ping -n 3 127.0.0.1 >nul))"
   Start-Process -WindowStyle Hidden -FilePath (Join-Path $env:WINDIR 'System32\cmd.exe') -ArgumentList $cmd -WorkingDirectory $env:TEMP
   Write-Host "  deleting $target (a few seconds after this window closes)"
 } else {

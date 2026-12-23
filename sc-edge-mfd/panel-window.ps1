@@ -65,7 +65,8 @@ public class PanelWindow : Form {
         bool up = e.Value.Contains("type=up");
         if (!up && Environment.TickCount - e.Key > 500) continue;          // bridge slow: a late press would come long after your click
         if (e.Value.Contains("type=move") && q.Count > 0) continue;
-        try { using (var r = http.GetAsync(e.Value).Result) { } } catch { } } });
+        // a lift is tried again until it arrives: a lost one would leave a key held down in the game
+        for (int n = 0; n < (up ? 4 : 1); n++) { try { using (var r = http.GetAsync(e.Value).Result) { if (r.IsSuccessStatusCode) break; } } catch { } if (up) Thread.Sleep(150); } } });
     t.IsBackground = true; t.Start();
     saveTimer = new System.Windows.Forms.Timer(); saveTimer.Interval = 800; saveTimer.Tick += (s, e) => { saveTimer.Stop(); SaveRect(); };
     var kt = new Thread(() => { foreach (var k in keyQ.GetConsumingEnumerable()) SendKey(k); });   // typed keys sent one after another, in order
@@ -163,7 +164,7 @@ public class PanelWindow : Form {
       } });
     t.IsBackground = true; t.Start();
   }
-  bool onTop = false;
+  bool onTop = false; const int OFF = -9999;   // lifting far off the panel = "never mind": held keys are let go, nothing is pressed
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
   // keep on top or not, without ever activating the window (Form.TopMost would)
   public void SetTop(bool top) { onTop = top; SetWindowPos(Handle, new IntPtr(top ? -1 : -2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }
@@ -185,7 +186,7 @@ public class PanelWindow : Form {
         if (GetPointerType(id, out type) && (type == 2 || type == 3)) {
           long lp = m.LParam.ToInt64(); var sp = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)); var cp = PointToClient(sp);
           if (!ClientRectangle.Contains(cp) && m.Msg == 0x0246) break;  // on the frame: let Windows move/resize
-          if (m.Msg == 0x0246) { if (touchDown && id != touchId) { m.Result = IntPtr.Zero; return; } ClickTakesKeys(); touchDown = true; touchId = id; Fwd("down", cp.X, cp.Y); }   // a second finger is ignored
+          if (m.Msg == 0x0246) { uint t0; if (touchDown && id != touchId) { if (GetPointerType(touchId, out t0)) { m.Result = IntPtr.Zero; return; } Fwd("up", OFF, OFF); } ClickTakesKeys(); touchDown = true; touchId = id; Fwd("down", cp.X, cp.Y); }   // a second finger is ignored
           else if (id != touchId) { m.Result = IntPtr.Zero; return; }
           else if (m.Msg == 0x0245) { if (touchDown) Fwd("move", cp.X, cp.Y); }
           else { if (touchDown) { touchDown = false; Fwd("up", cp.X, cp.Y); } }
@@ -193,12 +194,13 @@ public class PanelWindow : Form {
         }
         break;
       }
-      case 0x024C: { if (touchDown && ((uint)((long)m.WParam & 0xFFFF)) == touchId) { touchDown = false; var p = PointToClient(Cursor.Position); Fwd("up", p.X, p.Y); } break; }   // WM_POINTERCAPTURECHANGED: Windows took the finger (resize, gesture): lift it
+      case 0x024C: { if (touchDown && ((uint)((long)m.WParam & 0xFFFF)) == touchId) { touchDown = false; Fwd("up", OFF, OFF); } break; }   // WM_POINTERCAPTURECHANGED: Windows took the finger (resize, gesture): lift it
       case 0x02E0: { measured = false; base.WndProc(ref m); Fit(); return; }   // WM_DPICHANGED: moved to a screen with other scaling: measure Chrome's insets again
       case 0x0201: { ClickTakesKeys(); down = true; Capture = true; var p = Pt(m.LParam); Fwd("down", p.X, p.Y); m.Result = IntPtr.Zero; return; }
       case 0x0202: { if (down) { down = false; Capture = false; var p = Pt(m.LParam); Fwd("up", p.X, p.Y); } m.Result = IntPtr.Zero; return; }
       case 0x0200: { if (down) { var p = Pt(m.LParam); Fwd("move", p.X, p.Y); } m.Result = IntPtr.Zero; return; }
-      case 0x0203: { var p = Pt(m.LParam); Fwd("down", p.X, p.Y); down = true; m.Result = IntPtr.Zero; return; }
+      case 0x0203: { var p = Pt(m.LParam); down = true; Capture = true; Fwd("down", p.X, p.Y); m.Result = IntPtr.Zero; return; }
+      case 0x0215: if (down) { down = false; Fwd("up", OFF, OFF); } break;   // WM_CAPTURECHANGED: another window (UAC, lock screen, Alt+Tab) took the mouse: the lift will never come
       case 0x007B: m.Result = IntPtr.Zero; return;
       case 0x0100: case 0x0104: {                                      // a key while this window has the keyboard (typing into a form)
         int vk = (int)m.WParam;
@@ -351,9 +353,12 @@ if ($Shortcut -or $disp.start -eq 'shortcut') {
 }
 Log "window at $($rect.X),$($rect.Y) $($rect.Width)x$($rect.Height) start=$($disp.start) onTop=$($disp.onTop)"
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 2000
-$script:ticks = 0
-$t.Add_Tick({ if (-not [PanelWindow]::IsWindow($win.Child)) { $win.Close() }; $script:ticks++; $win.Refit($script:ticks -eq 2); if ($win.KeyLog) { Log ('typing: ' + $win.KeyLog); $win.KeyLog = '' } })
+$script:ticks = 0; $script:lost = $false; $began = Get-Date
+$t.Add_Tick({ if (-not [PanelWindow]::IsWindow($win.Child)) { $script:lost = $true; $win.Quit = $true; $win.Close() }; $script:ticks++; $win.Refit($script:ticks -eq 2); if ($win.KeyLog) { Log ('typing: ' + $win.KeyLog); $win.KeyLog = '' } })
 $t.Start()
 [System.Windows.Forms.Application]::Run($win)
+# its Chrome crashed or restarted itself for an update: open the window again (not when it dies right after starting, over and over)
+if ($script:lost -and ((Get-Date) - $began).TotalSeconds -gt 60) {
+  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$here\panel-window.ps1`"" + $(if ($Shortcut) { ' -Shortcut' } else { '' })); exit }
 # closing the window closes its Chrome too (the bridge keeps running for Stream Deck keys)
 Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

@@ -166,6 +166,7 @@ async function screens(want) {
   const on = r.screens.find(s => s.name === r.host.on);
   $('screen-now').textContent = on ? 'Now on ' + on.name.replace('\\\\.\\', '') + ' (' + on.w + '×' + on.h + ')' : 'No touchscreen found right now';
 }
+let town = null;   // picked but not saved yet (Save starts from the stored settings, so it is kept apart)
 $('find').onclick = async () => {
   const list = await fetch('/api/geocode?q=' + encodeURIComponent($('city').value.trim())).then(r => r.json());
   const r = $('results'); r.innerHTML = '';
@@ -174,7 +175,7 @@ $('find').onclick = async () => {
     const b = document.createElement('button'); b.className = 'btn';
     const name = [p.name, p.admin1, p.country_code].filter(Boolean).join(', ');
     b.textContent = name;
-    b.onclick = () => { conf.weather.name = name; conf.weather.lat = p.latitude; conf.weather.lon = p.longitude; $('place').textContent = 'Picked: ' + name; r.innerHTML = ''; };
+    b.onclick = () => { town = { name, lat: p.latitude, lon: p.longitude }; $('place').textContent = 'Picked: ' + name; r.innerHTML = ''; };
     r.appendChild(b); r.appendChild(document.createElement('br'));
   }
 };
@@ -227,13 +228,14 @@ $('save').onclick = async () => {
   conf.screen = $('screen').value; conf.sensors.source = $('src').value; conf.sensors.fps = $('fpsrc').value;
   conf.discord_third = $('discord_third').value; conf.accent = $('accent').value;
   conf.volume_step = parseInt($('volume_step').value, 10); conf.weather.units = $('units').value;
+  if (town) Object.assign(conf.weather, town);
   conf.apps = conf.apps || {};
   document.querySelectorAll('#appslist [data-app]').forEach(r => { const id = r.dataset.app;
     conf.apps[id] = Object.assign({}, conf.apps[id], { enabled: r.querySelector('.en').checked, size: r.querySelector('.sz').value, back: r.querySelector('.bk').value, exe: r.querySelector('.exe').dataset.path || '' }); });
   conf.games.starcitizen.enabled = $('sc_enabled').checked; conf.games.starcitizen.auto_open = $('sc_auto_open').checked;
   conf.launchers = [...document.querySelectorAll('#apps tr')].map(tr => ({ name: tr.querySelector('.n').value.trim(),
     icon: tr.querySelector('.i').value.trim() || 'app', command: tr.querySelector('.c').value.trim() })).filter(a => a.name && a.command);
-  const r = await post('/api/config', conf); if (r.ok) { show(r.conf); saved(); } else $('saved').textContent = 'Not saved';
+  const r = await post('/api/config', conf); if (r.ok) { town = null; show(r.conf); saved(); } else $('saved').textContent = 'Not saved';
 };
 </script>
 </body>

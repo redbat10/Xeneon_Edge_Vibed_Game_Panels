@@ -79,6 +79,12 @@ dock_off() {
   "$HERE/edge-discord-members" show || true     # only acts if it was Edge Board that hid the list
 }
 
+# Discord was closed while docked: its window is gone, so forget the docking (a window hidden in the tray still exists)
+if [ -f "$STATE" ]; then
+  read -r oldwin _ < "$STATE" || true
+  if ! xwininfo -id "${oldwin:-0x0}" >/dev/null 2>&1 && xwininfo -root >/dev/null 2>&1; then rm -f "$STATE"; fi
+fi
+
 case "${1:-toggle}" in
   on) dock_on ;;
   off) dock_off ;;

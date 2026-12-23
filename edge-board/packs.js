@@ -133,6 +133,7 @@ const NOT_A_GAME = new Set(['explorer.exe', 'cmd.exe', 'powershell.exe', 'pwsh.e
   'chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'opera.exe', 'vivaldi.exe', 'discord.exe', 'notepad.exe', 'regedit.exe', 'mmc.exe', 'taskmgr.exe',
   'rundll32.exe', 'mshta.exe', 'wscript.exe', 'cscript.exe', 'node.exe', 'python.exe', 'code.exe', 'steam.exe', 'epicgameslauncher.exe', 'icue.exe']);
 function normalize(g, problems = []) {
+  if (!g || typeof g !== 'object') g = {};
   const s = (v, n) => String(v == null ? '' : v).slice(0, n);
   const o = { format: 1, id: s(g.id, 40).toLowerCase(), name: s(g.name, 40), version: s(g.version || '1.0', 20), author: s(g.author, 60),
     description: s(g.description, 300), process: s(g.process, 80), exe: s(g.exe, 400), auto_open: g.auto_open !== false };
@@ -142,7 +143,7 @@ function normalize(g, problems = []) {
   if (NOT_A_GAME.has(o.process.toLowerCase())) problems.push('"' + o.process + '" is a Windows, browser or chat program, not a game: a panel may only press keys into a game');
   if (!o.name) problems.push('name is missing');
   if (!/^[^\\/:*?"<>|]+\.exe$/i.test(o.process)) problems.push('process must be the game\'s .exe name (like MyGame.exe), got "' + o.process + '"');
-  const p = g.panel || {}; const t = p.type;
+  const p = g.panel && typeof g.panel === 'object' ? g.panel : {}; const t = p.type;
   if (t === 'buttons') {
     const buttons = (Array.isArray(p.buttons) ? p.buttons : []).slice(0, 96).map(b => {
       const k = b && b.keys ? parseKeys(b.keys) : null;
@@ -162,7 +163,7 @@ function normalize(g, problems = []) {
       if (!sv.node && !sv.exe) problems.push('service must be { "node": "file.js" } or { "exe": "file.exe" } inside the pack');
       sv.check = s(p.service.check || '/', 100); o.panel.service = sv;
     }
-  } else problems.push('panel.type must be "buttons", "page" or "url"');
+  } else { problems.push('panel.type must be "buttons", "page" or "url"'); o.panel = { type: 'broken' }; }   // never without a panel: one bad game.json must not stop the board
   return o;
 }
 
@@ -207,7 +208,7 @@ function create(dir) {
       const probs = []; const game = normalize(g, probs); if (game.panel.type !== 'buttons') probs.push('only button panels can be saved here');
       if (probs.length) return { ok: false, problems: probs };
       const d = path.join(dir, game.id); fs.mkdirSync(d, { recursive: true });
-      fs.writeFileSync(path.join(d, 'game.json'), JSON.stringify(game, null, 2));
+      const f = path.join(d, 'game.json'); const j = JSON.stringify(game, null, 2); fs.writeFileSync(f + '.tmp', j); try { fs.renameSync(f + '.tmp', f); } catch { fs.writeFileSync(f, j); try { fs.unlinkSync(f + '.tmp'); } catch { } }   // never half a panel
       return { ok: true, id: game.id, game };
     },
     remove(id) { if (!ID_RE.test(id)) return false; const d = path.join(dir, id); if (!fs.existsSync(path.join(d, 'game.json'))) return false; fs.rmSync(d, { recursive: true, force: true }); return true; },

@@ -27,6 +27,7 @@ import re
 import shutil
 import stat
 import subprocess
+import threading
 import time
 import zipfile
 import zlib
@@ -51,8 +52,21 @@ NOT_A_GAME = {
     "firefox", "firefox-bin", "chrome", "chromium", "chromium-browser", "google-chrome", "brave", "opera", "vivaldi",
     "discord", "code", "codium", "nemo", "nautilus", "dolphin", "thunar", "xed", "gedit", "kate", "mousepad", "vim",
     "nvim", "nano", "emacs", "cinnamon", "muffin", "xorg", "x", "steam", "steamwebhelper", "wine", "wine64",
+    "terminator", "wezterm", "wezterm-gui", "foot", "footclient", "urxvt", "rxvt", "st", "lxterminal", "mate-terminal", "qterminal",
+    "deepin-terminal", "ptyxis", "kgx", "gnome-console", "ghostty", "tilda", "guake", "yakuake", "terminology", "cool-retro-term", "hyper",
+    "tabby", "contour", "rio", "tmux", "screen", "pwsh", "ksh", "tcsh", "csh", "busybox", "navigator", "librewolf", "thunderbird",
+    "microsoft-edge", "msedge", "zen", "zen-bin", "slack", "telegram-desktop", "signal-desktop",
     "wineserver", "explorer", "systemd", "dbus-daemon", "edge-board", "edge_board.py",
 }
+
+# the kernel cuts program names to 15 characters, so "gnome-terminal-" is the terminal too: compare them cut as well
+_NOT_A_GAME_CUT = {n[:15] for n in NOT_A_GAME}
+
+
+def not_a_game(name: str) -> bool:
+    n = str(name).strip().lower()
+    return n in NOT_A_GAME or n[:15] in _NOT_A_GAME_CUT
+
 
 # ---------- keys: KeyboardEvent.code names -> Linux key codes (evdev). X key code = evdev code + 8.
 # These are physical keys, like scan codes on Windows: KeyQ is the key where Q is on a US keyboard, whatever your layout.
@@ -121,7 +135,7 @@ def normalize(g: dict, problems: list) -> dict:
         problems.append(f'id must be lowercase letters, numbers and dashes: "{o["id"]}"')
     if o["id"] in RESERVED_IDS:
         problems.append(f'"{o["id"]}" is a name the board uses itself: pick another id')
-    if o["process"].lower() in NOT_A_GAME:
+    if not_a_game(o["process"]):
         problems.append(f'"{o["process"]}" is a system, browser, chat or editor program, not a game: a panel may only press keys into a game')
     if not o["name"]:
         problems.append("name is missing")
@@ -139,7 +153,7 @@ def normalize(g: dict, problems: list) -> dict:
                 problems.append(f'button "{_s(b.get("label"), 30)}": unknown key "{_s(b.get("keys"), 60)}"')
             try:
                 ms = max(30, min(1500, int(float(b.get("ms") or 100))))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 ms = 100
             color = b.get("color") if isinstance(b.get("color"), str) and re.match(r"^#[0-9a-fA-F]{6}$", b.get("color")) else ""
             buttons.append({"label": _s(b.get("label"), 30), "keys": k["text"] if k else "",
@@ -147,7 +161,7 @@ def normalize(g: dict, problems: list) -> dict:
                             "group": _s(b.get("group"), 30)})
         try:
             cols = max(2, min(12, int(p.get("columns") or 6)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             cols = 6
         o["panel"] = {"type": "buttons", "columns": cols, "buttons": buttons}
     elif t == "page":
@@ -269,7 +283,7 @@ class Packs:
                     g["problems"] = probs
                     g["has_icon"] = (d / "icon.png").is_file()
                     out[d.name] = g
-            except (OSError, ValueError):
+            except (OSError, ValueError, TypeError, OverflowError, AttributeError):   # one broken pack never hides the others
                 pass
         return out
 
@@ -315,7 +329,9 @@ class Packs:
             return {"ok": False, "problems": probs}
         d = self.dir / game["id"]
         d.mkdir(parents=True, exist_ok=True)
-        (d / "game.json").write_text(json.dumps(game, indent=2))
+        tmp = d / "game.json.tmp"                    # swapped in whole: never half a panel
+        tmp.write_text(json.dumps(game, indent=2))
+        tmp.replace(d / "game.json")
         return {"ok": True, "id": game["id"], "game": game}
 
     def remove(self, pid) -> bool:
@@ -399,16 +415,18 @@ def active_window():
 def game_in_front(proc_name: str) -> bool:
     """True only if the active window belongs to the game named in the pack."""
     wid, pid, wm_class = active_window()
-    if not wid:
+    if not wid or not_a_game(proc_name):
         return False
     if pid and _matches(proc_name, _names_of(pid)):
         return True
-    # Wine/Proton name the window class after the .exe ("game.exe")
-    return f'"{proc_name.lower()}"' in wm_class
+    # Wine/Proton name the window class after the .exe ("game.exe"). Only for .exe names: a Linux window class is not a program name
+    return proc_name.lower().endswith(".exe") and f'"{proc_name.lower()}"' in wm_class
 
 
 # ---------- pressing keys (XTest)
 _x = None
+# one press at a time, from "is the game in front" to the last key up: two quick taps must not mix their Ctrl/Shift
+KEY_LOCK = threading.RLock()
 
 
 def _xlib():
@@ -434,15 +452,19 @@ def press(keys: str, ms: int = 100) -> bool:
     if not d:
         return False
     codes = [EVDEV[m] + 8 for m in k["mods"]] + [EVDEV[k["key"]] + 8]
-    for c in codes:
-        XT.XTestFakeKeyEvent(d, c, 1, 0)
-        X.XFlush(d)
-        time.sleep(0.02)
-    time.sleep(max(30, min(1500, int(ms or 100))) / 1000)
-    for c in reversed(codes):
-        XT.XTestFakeKeyEvent(d, c, 0, 0)
-        X.XFlush(d)
-        time.sleep(0.01)
+    hold = max(30, min(1500, int(ms or 100))) / 1000
+    with KEY_LOCK:
+        try:
+            for c in codes:
+                XT.XTestFakeKeyEvent(d, c, 1, 0)
+                X.XFlush(d)
+                time.sleep(0.02)
+            time.sleep(hold)
+        finally:                                     # whatever happens, no key stays down
+            for c in reversed(codes):
+                XT.XTestFakeKeyEvent(d, c, 0, 0)
+                X.XFlush(d)
+                time.sleep(0.01)
     return True
 
 
@@ -450,9 +472,10 @@ def press_for_game(game: dict, keys: str, ms: int = 100) -> dict:
     """The only way a pack presses keys: refused unless that pack's game is the active window."""
     if not parse_keys(keys):
         return {"ok": False, "why": "unknown key"}
-    if not game_in_front(game.get("process", "")):
-        return {"ok": False, "why": "game not in front"}
-    ok = press(keys, ms)
+    with KEY_LOCK:
+        if not game_in_front(game.get("process", "")):
+            return {"ok": False, "why": "game not in front"}
+        ok = press(keys, ms)
     return {"ok": ok} if ok else {"ok": False, "why": "couldn't press the key"}
 
 

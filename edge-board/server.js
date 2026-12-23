@@ -42,9 +42,14 @@ function merge(d, u) {
 // a leading BOM (Windows PowerShell 5.1 writes one) is ignored
 let CONF = loadConf();
 function loadConf() {
-  let raw = {}; try { raw = JSON.parse(fs.readFileSync(CONF_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch { }
+  let raw = {}, txt = null; try { txt = fs.readFileSync(CONF_FILE, 'utf8').replace(/^\uFEFF/, ''); } catch { }   // no file yet: the defaults
+  if (txt !== null) try { raw = JSON.parse(txt); } catch (e) {   // damaged: keep a copy, or the next save would replace your settings for good
+    try { if (!fs.readdirSync(ROOT).some(n => n.startsWith('config.json.damaged-'))) fs.copyFileSync(CONF_FILE, CONF_FILE + '.damaged-' + Date.now()); } catch { } log('config.json could not be read, copy kept:', e.message); }
   try { return sanitize(raw); } catch (e) { console.error('config.json ignored:', e.message); return sanitize({}); }
 }
+// written next to it and swapped in: a crash or power cut in the middle of a save can't leave half a settings file
+// (if another program holds the real file, write into it instead)
+function saveConf(c) { const j = JSON.stringify(c, null, 2); fs.writeFileSync(CONF_FILE + '.tmp', j); try { fs.renameSync(CONF_FILE + '.tmp', CONF_FILE); } catch { fs.writeFileSync(CONF_FILE, j); try { fs.unlinkSync(CONF_FILE + '.tmp'); } catch { } } }
 function sanitize(c) {
   const o = merge(DEFAULTS, c);
   o.accent = /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : DEFAULTS.accent;
@@ -110,9 +115,17 @@ function help(cmd) {
     const me = helper;
     const t = setTimeout(() => { res({ ok: false, why: 'timeout' });
       if (helper === me && ++helperTimeouts >= 3) { log('helper stopped answering: restarting it'); try { me.kill(); } catch { } } }, 8000);
-    helperQ.push(r => { clearTimeout(t); if (r && r.ok !== undefined) helperTimeouts = 0; res(r); });
+    helperQ.push(r => { clearTimeout(t); helperTimeouts = 0; res(r); });
     try { helper.stdin.write(JSON.stringify(cmd) + '\n'); } catch { }
   });
+}
+
+// Game key presses wait in line behind each other. More than 3 s of them waiting = refuse, or fast taps on a long press would
+// look like a helper that hangs, and restarting it in the middle of a press leaves the key down.
+let pressWait = 0;
+async function pressKey(game, k, ms) {
+  if (pressWait + ms > 3000) return { ok: false, why: 'busy' };
+  pressWait += ms; try { return await help({ cmd: 'press', game, mods: k.mods, key: k.key, ms }); } finally { pressWait -= ms; }
 }
 
 // Windows' Open dialog waits for you as long as it takes: run it in its own short-lived helper so sound, media keys and
@@ -277,14 +290,16 @@ function pollFps() {
   else FPS = { value: null, app: null, source: null, why: mode === 'none' ? 'off' : !games.length ? 'no game from the Games menu running' : pmWhy || (exe ? '' : 'no FPS source installed') };
 }
 const safe = f => () => Promise.resolve().then(f).catch(e => log('poll', e.message));
-setInterval(safe(pollSensors), 2000); safe(pollSensors)();
+// one run at a time: a slow answer (nvidia-smi, the helper) must not pile up more runs behind it
+const solo = f => { let busy = false; const run = safe(f); return async () => { if (busy) return; busy = true; try { await run(); } finally { busy = false; } }; };
+const sensorTick = solo(pollSensors); setInterval(sensorTick, 2000); sensorTick();
 setInterval(() => { try { pollFps(); } catch (e) { log('fps', e.message); } }, 1000);
 process.on('exit', () => { try { PM && PM.kill(); } catch { } });
 
 // ---------- sound
 let AUDIO = { volume: null, muted: null, mic_muted: null };
 async function pollAudio() { const a = await help({ cmd: 'get' }); if (a && 'volume' in a) AUDIO = a; }
-setInterval(safe(pollAudio), 1500); safe(pollAudio)();
+const audioTick = solo(pollAudio); setInterval(audioTick, 1500); audioTick();
 
 // ---------- weather (open-meteo.com: free, no account; only the town's coordinates are sent)
 let WX = null, wxKey = '';
@@ -319,14 +334,18 @@ function scPanelDir() {   // where the Star Citizen Edge MFD lives (its own pack
 }
 const scFound = () => fs.existsSync(path.join(scPanelDir(), 'bridge.js'));
 const RUNNING = {};
+const iconTry = {};   // a game that won't show its icon (anti-cheat) is asked every 10 minutes, not every 3 s
+let gamesBusy = false;
 function pollGames() {
-  execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20 }, (e, out) => {
+  if (gamesBusy) return; gamesBusy = true;   // a stuck tasklist is ended after 10 s, and never joined by a second one
+  execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20, timeout: 10000 }, (e, out) => {
+    gamesBusy = false;
     if (e) return; const names = new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()));
     pollApps(names);   // the same process list serves the companion apps (one tasklist every 3 s, not two)
     const anyBefore = Object.values(RUNNING).some(Boolean);
     for (const [id, g] of Object.entries(PACKS)) {
       RUNNING[id] = names.has(g.process.toLowerCase());
-      if (RUNNING[id] && !iconFile(id)) gameIcon(id).catch(() => { });   // first time a game runs: take its icon
+      if (RUNNING[id] && !iconFile(id) && Date.now() - (iconTry[id] || 0) > 600e3) { iconTry[id] = Date.now(); gameIcon(id).catch(() => { }); }   // first time a game runs: take its icon
     }
     // your game closed: a docked companion app goes back to its own spot
     if (anyBefore && !Object.values(RUNNING).some(Boolean) && typeof APP_DOCKED !== 'undefined' && APP_DOCKED) { log('game closed, app undocked', APP_DOCKED); APP_DOCKED = null; }
@@ -356,7 +375,7 @@ async function findAppExe(id, { ignoreSaved = false, fresh = false } = {}) {
   if (!ignoreSaved && a.exe && fs.existsSync(a.exe)) return a.exe;
   if (APP_RUN[id]) { const r = await help({ cmd: 'exepath', exe: a.process }); if (r && r.ok) return (EXE_CACHE[id] = { path: r.path, at: Date.now() }).path; }
   const c = EXE_CACHE[id];
-  if (!fresh && c && (c.path ? fs.existsSync(c.path) : Date.now() - c.at < 300000)) return c.path;
+  if (!fresh && c && (c.path ? fs.existsSync(c.path) : Date.now() - c.at < 30 * 60e3)) return c.path;   // the search blocks everything for a moment: rarely by itself (Dock and settings always look again)
   const f = searchAppExe(a); EXE_CACHE[id] = { path: f, at: Date.now() }; return f;
 }
 function searchAppExe(a) {
@@ -472,7 +491,7 @@ const shownOverIcue = () => PAGE !== 'board' || GOTO.n > GOTO.done;   // in iCUE
 // ---------- actions from the board
 function run(cmd) {   // start an app (its own window takes focus, which is what you want when you tap an app button)
   const expanded = cmd.replace(/%([^%]+)%/g, (m, v) => process.env[v] ?? m);
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(expanded)) return spawn('rundll32.exe', ['url.dll,FileProtocolHandler', expanded], { detached: true, stdio: 'ignore', windowsHide: true })   // no cmd: an & in a link stays part of the link.on('error', e => log('launch failed', e.message)).unref();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(expanded)) return spawn('rundll32.exe', ['url.dll,FileProtocolHandler', expanded], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', e => log('launch failed', e.message)).unref();   // no cmd: an & in a link stays part of the link
   spawn(expanded, { shell: true, detached: true, stdio: 'ignore', windowsHide: false }).on('error', e => log('launch failed', e.message)).unref();
 }
 async function act(a, arg) {
@@ -487,7 +506,7 @@ async function act(a, arg) {
     case 'app': return appAct(String(arg && arg.id || ''), String(arg && arg.do || 'toggle'));
     case 'all_home': { DOCKED = false; DOCK_SLOT = null; APP_DOCKED = null; APP_TUCKED = null; log('everything sent home (installer/uninstaller)'); return { ok: true }; }   // before a stop: Discord + app back to the main screen
     case 'apps': return { ok: true, apps: await appInfo() };
-    case 'discord': DOCKED = !DOCKED; if (!DOCKED) DOCK_SLOT = null; log('discord dock', DOCKED); return { ok: true, docked: DOCKED };
+    case 'discord': DOCKED = !DOCKED; if (!DOCKED) { DOCK_SLOT = null; DOCK_MEMBERS = null; } log('discord dock', DOCKED); return { ok: true, docked: DOCKED };
     case 'launch': { const app = CONF.launchers.find(x => x.name === arg); if (!app) return { ok: false }; run(app.command); return { ok: true }; }
     case 'customize':
       if (arg === 'board') { run('http://127.0.0.1:' + PORT + '/settings'); return { ok: true }; }
@@ -512,6 +531,7 @@ async function act(a, arg) {
 
 // ---------- taps from the host window -> the board page in its own Chrome (DevTools on loopback)
 let cdp = null, cdpId = 0, PAGE_DPR = 1;
+let DOCK_MEMBERS = null;   // null: use the board's setting
 let HOST = { on: '', w: 0, h: 0 };   // the screen the host put the board on (it reports it every poll)
 // one connection to the board page, shared: taps that arrive while it is connecting wait for the same attempt
 let cdpConnecting = null;
@@ -538,7 +558,10 @@ async function cdpSend(method, params) {
     const ws = await cdpConnect(); ws.send(msg());
   }
 }
-async function tap(t) {
+// one tap message after the other: a lift must never overtake its press (e.g. while the link to the page reconnects)
+let tapQ = Promise.resolve();
+const tap = t => { const p = tapQ.then(() => Promise.race([tapNow(t), new Promise((r, no) => setTimeout(() => no(new Error('page did not answer')), 5000).unref())])); tapQ = p.catch(() => { }); return p; };
+async function tapNow(t) {
   const x = Number(t.x) / PAGE_DPR, y = Number(t.y) / PAGE_DPR;   // host sends real pixels; the page works in scaled ones
   if (!Number.isFinite(x) || !Number.isFinite(y) || !['down', 'up', 'move'].includes(t.type)) return;
   if (t.type === 'down') await cdpSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', pointerType: 'mouse' });
@@ -578,7 +601,8 @@ async function packApi(name, b) {
       const r = b.kind === 'folder' ? await pickDialog({ kind: 'folder', title: 'Pick the game panel folder (the one with game.json in it)' })
         : await pickDialog({ kind: 'file', filter: 'Game panel packs (*.zip)|*.zip', title: 'Pick a game panel pack (.zip)' });
       if (!r || !r.ok) return { ok: false, why: (r && r.why) || 'cancelled' };
-      try { const pk = packs.read(r.path), token = Math.random().toString(36).slice(2); PENDING.clear(); PENDING.set(token, pk); return { ok: true, token, pack: packSummary(pk, r.path) }; }
+      try { const pk = packs.read(r.path), token = Math.random().toString(36).slice(2); PENDING.clear(); PENDING.set(token, pk); setTimeout(() => PENDING.delete(token), 600e3).unref();   // up to 300 MB: not kept all session
+        return { ok: true, token, pack: packSummary(pk, r.path) }; }
       catch (e) { return { ok: false, why: e.message, from: r.path }; }
     }
     case 'install': {
@@ -613,7 +637,7 @@ async function packApi(name, b) {
       if (!r || !r.ok) return { ok: false, why: 'cancelled' };
       if (!fs.existsSync(path.join(r.path, 'bridge.js'))) return { ok: false, why: 'no bridge.js in that folder' };
       const c = JSON.parse(JSON.stringify(CONF)); c.games.starcitizen = Object.assign({}, c.games.starcitizen, { panel_dir: r.path });
-      CONF = sanitize(c); fs.writeFileSync(CONF_FILE, JSON.stringify(CONF, null, 2)); return { ok: true, dir: r.path };
+      const next = sanitize(c); saveConf(next); CONF = next; return { ok: true, dir: r.path };
     }
     case 'exe': { const e = await findExe(b.id); return { ok: !!e, path: e || '', process: PACKS[b.id] ? PACKS[b.id].process : '' }; }
     case 'icue': {   // export a button panel as an iCUE widget (Downloads\<Name>.icuewidget), built by Corsair's packer
@@ -625,7 +649,7 @@ async function packApi(name, b) {
     case 'game': {   // switches per game: on/off, open by itself when the game starts
       if (!PACKS[b.id]) return { ok: false };
       const c = JSON.parse(JSON.stringify(CONF)); c.games[b.id] = Object.assign({}, c.games[b.id], { enabled: b.enabled !== false, auto_open: b.auto_open !== false, icue_profile: !!b.icue_profile });
-      CONF = sanitize(c); fs.writeFileSync(CONF_FILE, JSON.stringify(CONF, null, 2)); return { ok: true };
+      const next = sanitize(c); saveConf(next); CONF = next; return { ok: true };
     }
   }
   return { ok: false, why: 'unknown' };
@@ -634,7 +658,11 @@ async function packApi(name, b) {
 // iCUE widgets are web pages that may only fetch from 127.0.0.1:29450; they can't send our x-eb header without a CORS
 // preflight, so they get their own small /w/ API: answered for any non-website origin (iCUE sends file:// / null / none),
 // refused for any http(s) website, and limited to what a widget button does.
-function widgetOk(req) { const o = req.headers.origin; return !o || o === 'null' || !/^https?:/i.test(o); }
+// A website can hide behind "Origin: null" (a sandboxed frame), but the usual browsers say who they are in headers a
+// page can't change, so those are refused. iCUE's own web engine names none of these brands, so its widgets are never caught.
+// Not caught: a plain Chromium build without a brand of its own (it looks the same as iCUE's engine).
+const fromBrowser = h => /Google Chrome|Microsoft Edge|Brave|Opera|Vivaldi/i.test(h['sec-ch-ua'] || '') || /Firefox\/|Edg\/|OPR\/|Version\/[\d.]+ .*Safari\//.test(h['user-agent'] || '');
+function widgetOk(req) { const o = req.headers.origin; if (o && /^https?:/i.test(o)) return false; return !((o || req.method !== 'GET') && fromBrowser(req.headers)); }
 function wsend(res, code, b) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); res.end(JSON.stringify(b)); }
 function widgetStatus() {
   const running = Object.entries(PACKS).filter(([id]) => RUNNING[id] && gconf(id).enabled !== false).map(([id, g]) => ({ id, name: g.name }));
@@ -645,7 +673,7 @@ async function widgetApi(name, q) {
   if (!CONF.enabled) return Object.assign(widgetStatus(), { ok: false, why: 'Edge Board is switched off' });
   if (name === 'dock') {
     const slot = q.get('slot'); if (['left', 'middle', 'right'].includes(slot) && !DOCKED) DOCK_SLOT = CONF.mode === 'board' && slot === 'middle' ? null : slot;
-    if (q.has('members')) { /* the widget's own "hide member list" switch */ CONF.discord_hide_members = q.get('members') !== '0'; }
+    if (q.has('members')) DOCK_MEMBERS = q.get('members') !== '0';   // the widget's own "hide member list" switch: for this docking only, your board setting stays
     await act('discord'); return widgetStatus();
   }
   if (name === 'games') {   // open the Games menu over iCUE (or close it again if it's showing)
@@ -655,7 +683,7 @@ async function widgetApi(name, q) {
   if (name === 'press') {   // a game panel exported as an iCUE widget: press button #b of that panel (only its own keys, only into its game)
     const g = PACKS[q.get('game')], b = g && g.panel.type === 'buttons' ? g.panel.buttons[Number(q.get('b'))] : null;
     const k = b && P.parseKeys(b.keys); if (!k) return { ok: false, why: 'no such button' };
-    const r = await help({ cmd: 'press', game: g.process, mods: k.mods, key: k.key, ms: b.ms || 100 });
+    const r = await pressKey(g.process, k, b.ms || 100);
     log('widget press', q.get('game'), k.text, r && r.ok ? 'sent' : (r && r.why) || 'failed'); return r || { ok: false };
   }
   if (name === 'act') {   // the button-row tile: volume, mic, media keys, app buttons
@@ -666,7 +694,7 @@ async function widgetApi(name, q) {
   return { ok: false, why: 'unknown' };
 }
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://127.0.0.1');
+  let url; try { url = new URL(req.url, 'http://127.0.0.1'); } catch { return send(res, 400, 'bad address', 'text/plain'); }   // e.g. "//": answer it, don't leave it hanging
   const wm = /^\/w\/([a-z]+)$/.exec(url.pathname);
   if (wm) {
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '') || !widgetOk(req)) return wsend(res, 403, { ok: false, why: 'forbidden' });
@@ -690,7 +718,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/host') {
         if (url.searchParams.has('on') && req.headers['x-eb'] === '1') HOST = { on: url.searchParams.get('on').slice(0, 40), w: +url.searchParams.get('w') || 0, h: +url.searchParams.get('h') || 0 };
-        return send(res, 200, { screen: CONF.screen, enabled: CONF.enabled && (CONF.mode === 'board' || shownOverIcue()), mode: CONF.mode, power: CONF.enabled, docked: CONF.enabled && DOCKED && (CONF.buttons.discord_dock || CONF.mode === 'icue'), third: DOCK_SLOT || CONF.discord_third, hideMembers: CONF.discord_hide_members, pointerReturn: CONF.pointer_return, app: appPlace(), tuck: appTuck() });
+        return send(res, 200, { screen: CONF.screen, enabled: CONF.enabled && (CONF.mode === 'board' || shownOverIcue()), mode: CONF.mode, power: CONF.enabled, docked: CONF.enabled && DOCKED && (CONF.buttons.discord_dock || CONF.mode === 'icue'), third: DOCK_SLOT || CONF.discord_third, hideMembers: DOCK_MEMBERS === null ? CONF.discord_hide_members : DOCK_MEMBERS, pointerReturn: CONF.pointer_return, app: appPlace(), tuck: appTuck() });
       }
       if (url.pathname === '/api/screens') { const r = await help({ cmd: 'screens' }); return send(res, 200, Object.assign({ host: HOST, want: CONF.screen }, r || {})); }
       if (url.pathname === '/api/keys') return send(res, 200, Object.keys(P.SCAN));
@@ -706,7 +734,7 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/help/game-panels') return send(res, 200, fs.readFileSync(path.join(ROOT, 'GAME-PANELS.md')), 'text/plain; charset=utf-8');
       let f = url.pathname === '/' ? 'index.html' : url.pathname === '/settings' ? 'settings.html' : url.pathname === '/games' ? 'games.html' : url.pathname.slice(1);
       f = path.normalize(path.join(ROOT, 'board', f));
-      if (!f.startsWith(path.join(ROOT, 'board') + path.sep) || !fs.existsSync(f)) return send(res, 404, 'not found', 'text/plain');
+      if (!f.startsWith(path.join(ROOT, 'board') + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, 'not found', 'text/plain');
       return send(res, 200, fs.readFileSync(f), TYPES[path.extname(f)] || 'application/octet-stream');
     }
     if (req.method === 'POST' && url.pathname === '/api/app-exe') {   // settings: where a companion app's .exe is (found, or picked by you)
@@ -719,7 +747,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/act') { const b = await body(req); return send(res, 200, b ? await act(b.act, b.arg) : { ok: false }); }
     if (req.method === 'POST' && url.pathname === '/api/config') {
       const b = await body(req); if (!b) return send(res, 400, { ok: false });
-      const next = sanitize(b); fs.writeFileSync(CONF_FILE, JSON.stringify(next, null, 2)); CONF = next; safe(() => pollWeather(true))(); log('settings saved');
+      const next = sanitize(b); saveConf(next); CONF = next; safe(() => pollWeather(true))(); log('settings saved');
       return send(res, 200, { ok: true, conf: CONF });
     }
     const pa = /^\/api\/packs\/([a-z]+)$/.exec(url.pathname);
@@ -754,7 +782,7 @@ const packServer = http.createServer(async (req, res) => {
       if (req.method !== 'POST' || req.headers['x-pack'] !== '1') return psend(res, 403, { ok: false, why: 'forbidden' });
       const b = await body(req), k = b && P.parseKeys(b.keys);
       if (!k) return psend(res, 400, { ok: false, why: 'unknown keys' });
-      const r = await help({ cmd: 'press', game: g.process, mods: k.mods, key: k.key, ms: Math.max(30, Math.min(1500, Number(b.ms) || 100)) });
+      const r = await pressKey(g.process, k, Math.max(30, Math.min(1500, Number(b.ms) || 100)));
       log('pack press', id, k.text, r && r.ok ? 'sent' : (r && r.why) || 'failed'); return psend(res, 200, r || { ok: false });
     }
     if (req.method !== 'GET') return psend(res, 405, 'no', 'text/plain');

@@ -19,6 +19,10 @@ done
 for f in "$APP"/addons.local/*/menu/*.desktop; do [ -f "$f" ] && rm -f "$HOME/.local/share/applications/$(basename "$f")"; done
 
 echo "== Removing files"
+for l in "$BIN"/*; do  # every command that points into the app, add-ons' commands too
+  [ -L "$l" ] || continue
+  case "$(readlink "$l")" in "$APP"/*) rm -f "$l" ;; esac
+done
 rm -f "$BIN/edge-board" "$BIN/edge-touch" "$BIN/edge-discord-dock" "$BIN/edge-board-switch" "$BIN/edge-pointer-home" "$BIN/edge-pointer-switch" "$BIN/edge-discord-members"
 if gsettings list-schemas 2>/dev/null | grep -x org.cinnamon.desktop.keybindings >/dev/null; then  # remove the Ctrl+Alt+E shortcut
   list=$(gsettings get org.cinnamon.desktop.keybindings custom-list)

@@ -33,6 +33,9 @@
 param([int]$Port = 29432, [switch]$CompileOnly)
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# real pixels on every screen whatever its Windows scaling, so the Edge is found as 2560x720 (and a scaled 5120x1440 isn't)
+Add-Type -Name Dpi -Namespace EDD -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v);'
+try { [EDD.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null } catch {}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes @'
 using System; using System.Drawing; using System.IO; using System.Net; using System.Net.Sockets; using System.Text;
@@ -83,7 +86,7 @@ public class Dock : Form {
     menu.Items.Add("Discord down to the Edge", null, (s, e) => Down(slot));
     menu.Items.Add("Discord back up", null, (s, e) => Up());
     menu.Items.Add(new ToolStripSeparator());
-    menu.Items.Add("Exit (puts Discord back)", null, (s, e) => { Up(); tray.Visible = false; Application.Exit(); });
+    menu.Items.Add("Exit (puts Discord back)", null, (s, e) => { Up(); var mt = membersThread; if (mt != null) mt.Join(4500); tray.Visible = false; Application.Exit(); });   // let it show the member list again first
     tray.ContextMenuStrip = menu;
     tray.DoubleClick += (s, e) => { if (docked) Up(); else Down(slot); };
 
@@ -111,10 +114,26 @@ public class Dock : Form {
       default:       return new Rectangle(e.X + 2 * t, e.Y, e.Width - 2 * t, e.Height);   // right
     }
   }
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWindowPid(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  // Discord's main window, also when it is closed to the tray (then it is hidden): its biggest window whose title ends in
+  // "Discord". Windows' own "main window" is nothing in the tray, and can be a call pop-out or the overlay.
   static IntPtr DiscordWindow() {
-    foreach (var p in System.Diagnostics.Process.GetProcessesByName("Discord")) { try { if (p.MainWindowHandle != IntPtr.Zero) return p.MainWindowHandle; } catch { } }
-    return IntPtr.Zero;
+    var pids = new System.Collections.Generic.HashSet<uint>(); foreach (var p in System.Diagnostics.Process.GetProcessesByName("Discord")) using (p) pids.Add((uint)p.Id);
+    if (pids.Count == 0) return IntPtr.Zero; IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => { uint pid; GetWindowPid(h, out pid); if (!pids.Contains(pid)) return true;
+      var t = new StringBuilder(300); GetWindowText(h, t, 300); if (!t.ToString().EndsWith("Discord")) return true;
+      RECT r; GetWindowRect(h, out r); long a = (long)(r.R - r.L) * (r.B - r.T);
+      if (IsWindowVisible(h)) a += 1L << 40;   // a visible window always beats a hidden one
+      if (a > bestArea) { bestArea = a; best = h; } return true; }, IntPtr.Zero);
+    return best;
   }
+  bool wasInTray = false;   // it was closed to the tray before we docked it: back to the tray afterwards
   static bool OnEdge(IntPtr d) { var e = EdgeBounds(); if (e.IsEmpty || d == IntPtr.Zero) return false; RECT r; GetWindowRect(d, out r); return e.Contains((r.L + r.R) / 2, (r.T + r.B) / 2); }
   // place a window so its VISIBLE frame matches the target (Windows adds invisible resize borders)
   static void Place(IntPtr h, Rectangle t, IntPtr z) {
@@ -134,6 +153,8 @@ public class Dock : Form {
     slot = where;
     var e = EdgeBounds(); if (e.IsEmpty) return "no-edge";
     IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return "no-discord";
+    if (IsHungAppWindow(d)) return "busy";   // Discord isn't responding: moving it now would freeze this helper too
+    if (!docked) wasInTray = !IsWindowVisible(d);
     IntPtr fg = GetForegroundWindow();   // restoring a window activates it: hand the keyboard back afterwards
     if (!OnEdge(d)) {   // remember where Discord lives on the main screen (and if it was maximized)
       bool max = IsZoomed(d); if (max) { ShowWindow(d, 9); Thread.Sleep(150); }
@@ -141,7 +162,7 @@ public class Dock : Form {
       // minimized it sits at -32000 in a tiny box: that is not a home (keep the old one)
       if (!IsIconic(d) && r.R - r.L >= 400 && r.B - r.T >= 300) try { File.WriteAllText(HomeFile, r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + (max ? 1 : 0)); } catch { }
     }
-    if (IsIconic(d)) ShowWindow(d, 4); else if (IsZoomed(d)) ShowWindow(d, 9);   // un-minimize / un-maximize
+    if (IsIconic(d) || !IsWindowVisible(d)) ShowWindow(d, 4); else if (IsZoomed(d)) ShowWindow(d, 9);   // un-minimize / un-maximize
     if (fg != IntPtr.Zero && fg != d && GetForegroundWindow() == d) GiveBack(fg, d);   // ...without keeping the keyboard
     Place(d, SlotRect(e, slot), TOPMOST);   // "always on top" so it sits above iCUE's widget screen
     if (hideMembers) Members(d, true);
@@ -149,30 +170,37 @@ public class Dock : Form {
     return "down";
   }
   public string Up() {
+    IntPtr d = DiscordWindow();
+    if (d != IntPtr.Zero && IsHungAppWindow(d)) { SetWindowPos(d, NOT_TOPMOST, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE | 0x4000); return "busy"; }   // 0x4000: don't wait for it; tap again when it answers
     StopDockedFeatures();
-    IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return "no-discord";
+    if (d == IntPtr.Zero) return "no-discord";
     Members(d, false);                                              // show the member list again if we hid it
     SetWindowPos(d, NOT_TOPMOST, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE);
     if (!OnEdge(d)) return "up";                                    // you already moved it yourself
     try {
-      var p = File.ReadAllText(HomeFile).Split(',');
+      var p = File.ReadAllText(HomeFile).Split(','); var home = new Rectangle(int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]));
+      bool seen = false; foreach (var s in Screen.AllScreens) { var i = Rectangle.Intersect(s.WorkingArea, home); if (s.Bounds != EdgeBounds() && i.Width > 150 && i.Height > 100) seen = true; }
+      if (!seen) throw new Exception("that screen is gone");   // unplugged or rearranged: use the biggest other screen below
       SetWindowPos(d, NOT_TOPMOST, int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), NOACTIVATE);
       if (p.Length > 4 && p[4] == "1") { IntPtr fg = GetForegroundWindow(); ShowWindow(d, 3); if (fg != IntPtr.Zero && fg != d && GetForegroundWindow() == d) GiveBack(fg, d); }   // it was maximized (without taking the keyboard)
     } catch {   // no saved spot yet: centre it on the biggest other screen
       var w = BiggestOtherScreen(); SetWindowPos(d, NOT_TOPMOST, w.X + w.Width / 6, w.Y + w.Height / 8, w.Width * 2 / 3, w.Height * 3 / 4, NOACTIVATE);
     }
+    if (wasInTray) { ShowWindow(d, 0); wasInTray = false; }
     return "up";
   }
   void KeepOnTop() {   // runs every 1.5 s, only while docked
-    IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return;
+    IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) { StopDockedFeatures(); wasInTray = false; return; }   // Discord was closed: nothing is docked any more
+    if (IsHungAppWindow(d)) return;   // not responding: try again next time
     if (!OnEdge(d)) { StopDockedFeatures(); SetWindowPos(d, NOT_TOPMOST, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE); return; }   // you dragged it off the Edge: leave it alone
     if (!IsIconic(d) && (GetWindowLongPtr(d, -20).ToInt64() & 0x8) == 0) SetWindowPos(d, TOPMOST, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE);
   }
   // Discord's own "Hide Member List" / "Show Member List" button, pressed through Windows UI Automation
   // (the accessibility interface screen readers use): no mouse movement. Pressing it makes Discord grab the keyboard a
   // moment later, so whoever had the keyboard (your game) gets it straight back. If Discord renames the button, this does nothing.
+  readonly object membersLock = new object(); Thread membersThread;   // one at a time: a quick down + up must not end with the list hidden
   void Members(IntPtr d, bool hide) {
-    var t = new Thread(() => { try {
+    var t = new Thread(() => { lock (membersLock) try {
       if (!hide && !File.Exists(MembersFile)) return;   // only re-show it if WE hid it
       Thread.Sleep(400); AutomationElement b = null; var root = AutomationElement.FromHandle(d);
       for (int i = 0; i < 6 && b == null; i++) {        // Discord builds its accessibility tree on first request
@@ -185,7 +213,7 @@ public class Dock : Form {
       else if (!hide) { if (n.StartsWith("Show")) { ((InvokePattern)b.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); pressed = true; } File.Delete(MembersFile); }
       if (pressed && had != d && had != IntPtr.Zero) for (int i = 0; i < 10; i++) { Thread.Sleep(150); if (GetForegroundWindow() == d) { GiveBack(had, d); break; } }
     } catch { } });
-    t.IsBackground = true; t.Start();
+    t.IsBackground = true; membersThread = t; t.Start();
   }
 
   // hand the keyboard back from 'from' (Discord, which just took it) to 'to' (what you were using)
@@ -203,6 +231,7 @@ public class Dock : Form {
     AttachThreadInput(a, me, true); SetForegroundWindow(to); AttachThreadInput(a, me, false);
     if (GetForegroundWindow() == to) return;
     SwitchToThisWindow(to, true); Thread.Sleep(150); if (GetForegroundWindow() == to) return;
+    foreach (int vk in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }) if ((GetAsyncKeyState(vk) & 0x8000) != 0) return;   // you hold Shift/Ctrl/Alt/Win: an Alt tap would join your combo
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(to);   // a lone Alt tap lifts Windows' focus lock
   }
 
@@ -270,14 +299,16 @@ public class Dock : Form {
       c.ReceiveTimeout = 3000; var s = c.GetStream(); var buf = new byte[8192]; int n = s.Read(buf, 0, buf.Length);
       var lines = Encoding.ASCII.GetString(buf, 0, n).Split(new[] { "\r\n" }, StringSplitOptions.None);
       var first = lines[0].Split(' '); if (first.Length < 2) return;
-      string method = first[0], target = first[1], origin = "", host = "";
+      string method = first[0], target = first[1], origin = "", host = "", brand = "", agent = "";
       foreach (var ln in lines) { var i = ln.IndexOf(':'); if (i < 0) continue; var k = ln.Substring(0, i).Trim().ToLower(); var v = ln.Substring(i + 1).Trim();
-        if (k == "origin") origin = v; else if (k == "host") host = v; }
+        if (k == "origin") origin = v; else if (k == "host") host = v; else if (k == "sec-ch-ua") brand = v; else if (k == "user-agent") agent = v; }
       string path = target, query = ""; int qi = target.IndexOf('?'); if (qi >= 0) { path = target.Substring(0, qi); query = target.Substring(qi); }
 
       // Safety: websites open in your browser could also try to call 127.0.0.1. They always send an
       // http(s) Origin; iCUE widgets don't. Refuse web origins, and refuse odd Host names (DNS rebinding).
       bool webOrigin = (origin.StartsWith("http://") || origin.StartsWith("https://")) && !System.Text.RegularExpressions.Regex.IsMatch(origin, @"^http://(127\.0\.0\.1|localhost)(:\d+)?$");   // exact: not http://127.0.0.1.evil.com
+      // a website can hide behind "Origin: null" (a sandboxed frame) but the usual browsers say who they are (a plain unbranded Chromium doesn't); iCUE's web engine names none of these
+      if ((origin != "" || method != "GET") && (System.Text.RegularExpressions.Regex.IsMatch(brand, "Google Chrome|Microsoft Edge|Brave|Opera|Vivaldi") || System.Text.RegularExpressions.Regex.IsMatch(agent, @"Firefox/|Edg/|OPR/|Version/[\d.]+ .*Safari/"))) webOrigin = true;
       bool hostOk = host.StartsWith("127.0.0.1:") || host.StartsWith("localhost:");
       string body; int code = 200;
       if (!hostOk || webOrigin) { code = 403; body = "{\"ok\":false}"; }

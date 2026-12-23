@@ -58,6 +58,8 @@ def load_conf() -> dict:
     c = json.loads(json.dumps(DEFAULTS))
     try:
         user = json.loads(CONF.read_text())
+        if not isinstance(user, dict):
+            raise ValueError("config.json is not a settings object")
         for k, v in user.items():
             if isinstance(v, dict) and isinstance(c.get(k), dict):
                 c[k].update(v)
@@ -168,14 +170,15 @@ class Sensors:
 
 
 def audio_state() -> dict:
-    vol = run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+    en = ["env", "LC_ALL=C", "pactl"]             # English answers whatever the system language ("Mute: yes")
+    vol = run(en + ["get-sink-volume", "@DEFAULT_SINK@"])
     pct = None
     for tok in vol.split():
         if tok.endswith("%"):
             pct = int(tok[:-1])
             break
-    return {"volume": pct, "muted": "yes" in run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]),
-            "mic_muted": "yes" in run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"])}
+    return {"volume": pct, "muted": "yes" in run(en + ["get-sink-mute", "@DEFAULT_SINK@"]),
+            "mic_muted": "yes" in run(en + ["get-source-mute", "@DEFAULT_SOURCE@"])}
 
 
 def mpris_players() -> list[str]:
@@ -545,6 +548,9 @@ class Board:
             if addon_mode and addon_mode.get("maximize"):
                 self.win.maximize()
         self.win.show_all()
+        if mode == "board" and self.edge_rect is None:   # no Edge yet: wait for it, never a strip across your main screen
+            print("Edge screen not found: the board stays hidden until it is connected (other size? set \"output\" in the settings file)")
+            self.win.hide()
         if mode in ("board", "window"):
             self.pack_view.hide()
             self.pack_bar.hide()
@@ -678,7 +684,10 @@ class Board:
                 keys, ms = str(q.get("keys", "")), q.get("ms", 100)
 
                 def work(game=g):
-                    res = self.press_for_pack(game, keys, ms)
+                    try:
+                        res = self.press_for_pack(game, keys, ms)
+                    except Exception as e:  # noqa: BLE001  (e.g. libXtst missing: the panel must get an answer)
+                        res = {"ok": False, "why": str(e)[:200]}
                     GLib.idle_add(lambda: (self._respond(req, 200, json.dumps(res).encode(), "application/json"), False)[1])
                 threading.Thread(target=work, daemon=True).start()
                 return None
@@ -714,6 +723,10 @@ class Board:
             return {"ok": False, "why": "game keys are switched off in settings"}
         if not packs.parse_keys(keys):
             return {"ok": False, "why": "unknown key"}
+        with packs.KEY_LOCK:                         # one press at a time, and the game is checked right before its own press
+            return self._press_locked(game, keys, ms)
+
+    def _press_locked(self, game: dict, keys: str, ms) -> dict:
         wid, _pid, _cls = packs.active_window()
         if not packs.game_in_front(game.get("process", "")):
             dbg(f"pack {game['id']}: {keys} refused (game not in front, active={wid})")
@@ -726,14 +739,28 @@ class Board:
                 pass
         try:
             ms = int(float(ms))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             ms = 100
         ok = packs.press(keys, ms)
         dbg(f"pack {game['id']}: {keys} ({ms} ms) sent={ok}")
         return {"ok": True} if ok else {"ok": False, "why": "couldn't press the key"}
 
+    def once(self, name, work):
+        """Run `work` in the background unless its last run is still going (a slow scan must not pile up or answer out of order)."""
+        busy = self.__dict__.setdefault("_busy", set())
+        if name in busy:
+            return
+        busy.add(name)
+
+        def go():
+            try:
+                work()
+            finally:
+                busy.discard(name)
+        threading.Thread(target=go, daemon=True).start()
+
     def packs_tick(self):
-        threading.Thread(target=self._packs_bg, daemon=True).start()
+        self.once("packs", self._packs_bg)
         return True
 
     def _packs_bg(self):
@@ -779,13 +806,26 @@ class Board:
 
     # -- placement: frameless, no focus, on the Edge monitor
     def on_monitors_changed(self, *_a):
+        # one screen change sends several signals: act once, when it has settled
+        if getattr(self, "_mon_timer", None):
+            GLib.source_remove(self._mon_timer)
+        self._mon_timer = GLib.timeout_add(500, self._monitors_settled)
+
+    def _monitors_settled(self):
+        self._mon_timer = None
         g = self.find_edge_monitor()
-        if g:
+        if not g:                                    # Edge off or unplugged: no stray strip, no invisible mouse wall
+            self.edge_rect = None
+            self.win.hide()
+            self.apply_wall()
+        else:
+            self.win.show()
             self.edge_rect = (g.x, g.y, g.width, g.height)
             self.apply_width()
             self.apply_wall()
             # the touch mapping is tied to the screen's position, so redo it
             subprocess.Popen([str(BIN / "edge-touch"), "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return False
 
     def find_edge_monitor(self):
         disp = Gdk.Display.get_default()
@@ -888,7 +928,7 @@ class Board:
             self.pack_dock_btn.set_visible(self.conf.get("buttons", {}).get("discord_dock", True))
 
     def tick(self):
-        threading.Thread(target=self._tick_bg, daemon=True).start()
+        self.once("tick", self._tick_bg)
         return True
 
     def _tick_bg(self):
@@ -906,13 +946,26 @@ class Board:
                     w = weather(self.conf)
                     if w:
                         self.weather = w
-        docked = (CACHE / "discord-dock.state").exists()
+        state = CACHE / "discord-dock.state"
+        docked = state.exists()
+        if docked and self._dock_gone(state):         # Discord was closed (or you logged out) while docked: take the space back
+            state.unlink(missing_ok=True)
+            docked = False
         if docked != getattr(self, "_docked", None):  # docked/undocked from anywhere (button, shortcut, script)
             self._docked = docked
             GLib.idle_add(lambda: (self.apply_width(), self.pack_dock_label(docked), False)[2])
         data = {"sensors": self.sensors.read(), "audio": audio_state(), "weather": self.weather,
                 "conf": self.conf, "discord_docked": docked}
         GLib.idle_add(lambda: (self.js("edgeUpdate", data), False)[1])
+
+    @staticmethod
+    def _dock_gone(state) -> bool:
+        """The docked window no longer exists (a window hidden in the tray still does)."""
+        try:
+            wid = state.read_text().split()[0]
+        except (OSError, IndexError):
+            return True
+        return "Width:" not in run(["xwininfo", "-id", wid]) and "Width:" in run(["xwininfo", "-root"])
 
     def weather_loop(self):
         while True:
@@ -1141,7 +1194,8 @@ def main():
         pidf = CACHE / "board.pid"
         try:
             old = int(pidf.read_text())
-            if Path(f"/proc/{old}/cmdline").read_bytes().find(b"edge_board") >= 0:
+            cmd = Path(f"/proc/{old}/cmdline").read_bytes()
+            if old != os.getpid() and b"edge_board" in cmd and b"--settings" not in cmd and b"--games" not in cmd:
                 print("Edge Board is already running")
                 return
         except (OSError, ValueError):
@@ -1157,7 +1211,10 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, lambda *_a: (board.stop_addons(), Gtk.main_quit()))
     Gtk.main()
+    packs.KEY_LOCK.acquire(timeout=3)       # a game key being held right now is let go first
     board.stop_addons()
+    if mode == "board":
+        (CACHE / "board.pid").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

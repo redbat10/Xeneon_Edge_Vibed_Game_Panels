@@ -124,6 +124,9 @@ Exec=$BIN/edge-board
 X-GNOME-Autostart-enabled=true
 X-GNOME-Autostart-Delay=6
 EOF
+else
+  rm -f "$AUTO/edge-board-touch.desktop" "$AUTO/edge-board.desktop"   # from an earlier install
+  echo "== Not starting at login"
 fi
 
 echo

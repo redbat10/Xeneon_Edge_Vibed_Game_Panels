@@ -47,7 +47,8 @@ function say(t) { $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeou
   const z = () => { document.documentElement.style.zoom = Math.max(0.45, Math.min(2, innerHeight / 720)); };
   addEventListener('resize', z); z();
   const base = location.pathname.split('/').slice(0, 2).join('/');
-  const g = await (await fetch(base + '/game.json', { cache: 'no-store' })).json();
+  let g = null;   // the board service may be restarting: keep asking
+  while (!g) { try { const r = await fetch(base + '/game.json', { cache: 'no-store' }); if (r.ok) g = await r.json(); } catch { } if (!g) { $('st').textContent = 'waiting for the board service…'; await new Promise(r => setTimeout(r, 2000)); } }
   document.title = g.name; $('title').textContent = g.name;
   const btns = (g.panel && g.panel.buttons) || [], cols = (g.panel && g.panel.columns) || 6;
   if (!btns.length) { $('groups').innerHTML = '<div id="empty">No buttons yet.<br>Add some with Customize on this game\'s card.</div>'; }

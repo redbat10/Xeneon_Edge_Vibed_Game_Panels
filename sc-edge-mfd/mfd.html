@@ -203,6 +203,9 @@
   .pend .acts { display: flex; gap: 6px; margin-left: auto; width: 330px; flex: none; }
   .tots { display: flex; gap: 6px; flex-wrap: wrap; flex: none; } .tots span { border: 1px solid var(--line); border-radius: 5px; padding: 5px 9px; font-size: 13px; color: var(--hi); } .tots i { font-style: normal; color: var(--dim); font-size: 11px; margin-left: 4px; }
   .srow { display: flex; gap: 10px; align-items: baseline; border-top: 1px solid var(--line); padding: 8px 2px; font-size: 15px; } .srow b { color: var(--hi); flex: 1; } .srow span { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .srow .mvb, .ctr h5 .mvb { border: 1px solid var(--acc); color: var(--acc); border-radius: 5px; padding: 7px 12px; font-size: 12px; letter-spacing: .08em; } body.info .mvb { display: none; }
+  .ctr h5 .mvb { order: 2; } .ctr h5 span:last-child { margin-left: auto; }
+  #sform .pad.abc { grid-template-columns: repeat(6, 1fr); gap: 5px; } #sform .pad.abc div { padding: 9px 0; font-size: 17px; } #sform .colR.wide { width: 420px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chip { border: 1px solid var(--line); border-radius: 5px; padding: 8px 11px; font-size: 13px; color: var(--txt); } .chip.on { border-color: var(--acc); color: var(--acc); box-shadow: inset 0 0 10px var(--accA, rgba(53,196,255,.18)); }
   .bpl { columns: 3; column-gap: 18px; font-size: 13px; overflow: hidden; } .bpl div { padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bpl span { color: var(--dim); font-size: 11px; margin-left: 6px; }
   #sform { position: fixed; inset: 0; background: var(--bg); z-index: 60; display: none; padding: 14px 18px; gap: 16px; }
@@ -291,12 +294,12 @@ fetch('/icons.json').then(r => r.json()).then(j => { SVGI = j; resolveAliases();
 let LAYOUT = [], S = {}, page = 'flight', manualUntil = 0, layoutVersion = -1;
 const $ = id => document.getElementById(id);
 const fmt = (n, d = 0) => (n === undefined || n === null || isNaN(n)) ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
-const E = (s, pre) => (s || '').replace(pre, '');
+const E = (s, pre) => String(s || '').replace(pre, '');
 const pct = (v, max = 1) => Math.max(0, Math.min(100, (Number(v) || 0) / (max || 1) * 100));
 
 function toast(msg, info) { const t = $('toast'); t.textContent = msg; t.className = 'show' + (info ? ' info' : ''); clearTimeout(t._h); t._h = setTimeout(() => t.className = '', 2600); }
 
-let layoutLoading = false;
+let layoutLoading = false, layoutFailAt = 0;
 async function loadLayout() {
   let j; try { const r = await fetch('/api/layout'); if (!r.ok) return false; j = await r.json(); } catch { return false; }
   LAYOUT = j.pages || []; GRIDC = j.grid || GRIDC; AUTO = j.auto || {}; SIDE = j.side || {}; HEADER = j.header || {}; OPT = j.options || {};
@@ -541,32 +544,39 @@ function toggleAction(b, el) {
 const PRESSED = new Set();
 function releaseHeld() { for (const cancel of [...PRESSED]) cancel(); PRESSED.clear(); }
 function setGroups(html) { releaseHeld(); $('groups').innerHTML = html; }
-addEventListener('blur', releaseHeld);
+addEventListener('blur', releaseHeld); addEventListener('pagehide', releaseHeld);
 function wire(el, b) {
   b = eff(b);
   if (b.app) return wireApp(el, b);
   if (!b.a) return;                                  // status-only tile
   let timer = null, down = false;
-  const cancel = () => { PRESSED.delete(cancel); if (!down) return; down = false; el.classList.remove('down');
+  const cancel = () => { PRESSED.delete(cancel); if (!down) return; down = false; el.classList.remove('down', 'confirming');
     if (timer) { clearTimeout(timer); timer = null; } if (b.hold && b.route !== 'none') send(b.a, 'up'); };
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('pointerdown', async e => {
     e.preventDefault(); down = true; el.classList.add('down'); PRESSED.add(cancel);
+    try { el.setPointerCapture(e.pointerId); } catch { }   // the lift comes to this button even if the finger rolled off it
     if (b.route === 'none') { toast('No key for ' + b.label + ' yet: tap SET UP KEYS (game closed)'); return; }
     if (b.hold) { const r = await send(b.a, 'down'); if (!r.ok) flash(el, r); return; }
     if (b.confirm) { el.classList.add('confirming'); timer = setTimeout(async () => { timer = null; el.classList.remove('confirming'); flash(el, await send(b.a, 'tap')); }, 600); }
   });
-  const end = async () => {
+  // lifted well away from the button (you slid off on purpose): no press. A finger that rolled a little still counts;
+  // a Stream Deck's tap (isTrusted false) has no position.
+  const slidOff = e => { if (!e || !e.isTrusted) return false; const r = el.getBoundingClientRect(), m = 30; return e.clientX < r.left - m || e.clientX > r.right + m || e.clientY < r.top - m || e.clientY > r.bottom + m; };
+  const end = async e => {
     PRESSED.delete(cancel);
     if (!down) return; down = false; el.classList.remove('down');
     if (b.route === 'none') return;
     if (b.hold) { flash(el, await send(b.a, 'up')); return; }
     if (b.confirm) { if (timer) { clearTimeout(timer); timer = null; el.classList.remove('confirming'); toast('Hold to confirm ' + b.label, true); } return; }
+    if (slidOff(e)) return;
     flash(el, await send(b.a2 ? toggleAction(b, el) : b.a, 'tap', b.ms));   // b.ms: buttons like MAX/MIN that the game wants held briefly
   };
+  el.addEventListener('pointermove', e => { if (timer && slidOff(e)) cancel(); });   // changed your mind during hold-to-confirm
   el.addEventListener('pointerup', end);
-  el.addEventListener('pointerleave', end);
-  el.addEventListener('pointercancel', end);
+  // the touch was taken away, or the finger left and this button isn't getting its lift: let go, never press
+  el.addEventListener('pointercancel', cancel); el.addEventListener('lostpointercapture', cancel);
+  el.addEventListener('pointerleave', e => { if (!el.hasPointerCapture(e.pointerId)) cancel(); });
 }
 
 // ---------------- companion apps (set up in the Edge Board): the board docks them; this panel only asks --------
@@ -757,6 +767,7 @@ function glCheck() {   // each update: fetch the page data again only when the l
   const p = curPage(); if (!p || p.kind !== 'haul') return;   // only HAULING shows it: other pages leave it stale, the first update there loads it
   glVer = v; loadGL();
 }
+setInterval(() => glCheck(), 5000);   // the log can change while another page shows and nothing else moves
 const shopNice = s => String(s || '').replace(/^SCShop_/i, '').replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
 const itemNice = s => String(s || '').replace(/(_\d+)+$/, '').replace(/_/g, ' ');
 function when(t) {
@@ -843,6 +854,8 @@ document.addEventListener('DOMContentLoaded', () => { $('groups') && $('groups')
 // logged sales to take off your stock. Nothing is saved without you pressing SAVE / TAKE OFF STOCK. Data: stash.js on this PC.
 var ST = null, stVer = '', stBusy = false, stAt = 0, stashView = localStorage.getItem('mfd.stashView') || 'refinery', stArm = '', SF = null;
 const COMMON_REFINERIES = ['Levski', 'ARC-L1', 'ARC-L2', 'ARC-L4', 'CRU-L1', 'HUR-L1', 'HUR-L2', 'MIC-L1', 'MIC-L2', 'MIC-L5', 'Ruin Station', 'Checkmate', 'Orbituary', 'Starlight Service Station'];
+// other places ore ends up: ships, your hangar, the cities and big stations. Anything else: + TYPE A NAME
+const OTHER_PLACES = ['My ship', 'My hangar', 'Orison', 'Area18', 'Lorville', 'New Babbage', 'Everus Harbor', 'Baijini Point', 'Port Tressler', 'Seraphim Station', 'Grim HEX'];
 async function loadST() {
   if (stBusy) return; stBusy = true; stAt = Date.now();
   try { const r = await fetch('/api/stash', { cache: 'no-store' }); if (r.ok) ST = gameText(await r.json()); } catch { }
@@ -886,9 +899,9 @@ function stashBody() {
     const pend = (ST.pending || []).map(s => `<div class="pend"><span><b>Sold ${fmt(s.scu, s.scu % 1 ? 2 : 0)} SCU ${esc(s.what)}</b> <span class="small">· ${esc(shopNice(s.shop))} · ${esc(when(s.t))} · +${fmt(s.auec)} aUEC</span></span>
       <span class="acts"><div class="go" data-so="sale" data-key="${esc(s.key)}" data-take="1">TAKE OFF STOCK</div><div data-so="sale" data-key="${esc(s.key)}" data-take="0">NOT FROM STOCK</div></span></div>`).join('');
     const tots = (ST.totals || []).map(t => `<span>${esc(t.name)} <b>${amtTxt(t.scu)}</b><i> ${unitOf(t.name)}${t.qMin != null ? ' · Q' + t.qMin + (t.qMax !== t.qMin ? '–' + t.qMax : '') : ''}</i></span>`).join('');
-    const places = (ST.stock || []).map(p => `<div class="ctr"><h5 data-sf="move" data-id="${esc(p.station)}">${esc(p.station)} <span class="small" style="color:var(--acc)">MOVE ALL ▸</span><span>${fmt(p.items.reduce((n, i) => n + i.scu, 0), 1)} SCU</span></h5>
-      ${p.items.map(i => `<div class="srow" data-sf="edit" data-id="${esc(i.id)}"><b>${esc(i.name)}</b><span>${amtTxt(i.scu)} ${i.unit || unitOf(i.name)}</span><span>${i.q != null ? 'Q' + esc(i.q) : 'Q —'}</span><span>${i.from === 'refinery' ? 'refined' : 'typed'}</span></div>`).join('')}</div>`).join('');
-    return `<div class="sbar"><div class="sb" data-sf="stock">+ ADD ORE</div><div class="sb" data-sf="scan">SCAN INVENTORY</div><span class="small">Tap a line to change it. Logged sales of ores you hold wait below for a yes or no.</span></div>${pend}
+    const places = (ST.stock || []).map(p => `<div class="ctr"><h5 data-sf="move" data-id="${esc(p.station)}">${esc(p.station)} <span class="mvb">MOVE ▸</span><span>${[['SCU', 1], ['pcs', 0]].map(([u, d]) => [p.items.filter(i => (i.unit || unitOf(i.name)) === u).reduce((n, i) => n + i.scu, 0), u, d]).filter(x => x[0]).map(x => fmt(x[0], x[2]) + ' ' + x[1]).join(' · ')}</span></h5>
+      ${p.items.map(i => `<div class="srow" data-sf="edit" data-id="${esc(i.id)}"><b>${esc(i.name)}</b><span>${amtTxt(i.scu)} ${i.unit || unitOf(i.name)}</span><span>${i.q != null ? 'Q' + esc(i.q) : 'Q —'}</span><span>${i.from === 'refinery' ? 'refined' : 'typed'}</span><span class="mvb" data-sf="moveOne" data-id="${esc(i.id)}">MOVE ▸</span></div>`).join('')}</div>`).join('');
+    return `<div class="sbar"><div class="sb" data-sf="stock">+ ADD ORE</div><div class="sb" data-sf="scan">SCAN INVENTORY</div><span class="small">MOVE ▸ on a line or a station changes where it is. Tap a line to change its amount or quality. Logged sales of ores you hold wait below for a yes or no.</span></div>${pend}
       ${tots ? `<div class="tots">${tots}</div>` : ''}${places ? `<div class="stops">${places}</div>` : `<div class="hmsg">No ores in your stock yet.<br><span class="small">Collected refinery orders land here, or add what you already have with + ADD ORE.</span></div>`}`;
   }
   if (stashView === 'wanted') {
@@ -912,13 +925,16 @@ function stashBody() {
   };
   const last = (ST.crafts || [])[0];
   return `<div class="sbar"><span class="small" style="margin-left:0">${bps.length} blueprints from your game logs. Tap one to see what it needs and CRAFT it: the materials come off your ORES stock.</span>
-    ${last ? `<div class="sb" data-so="undoCraft" style="margin-left:auto">UNDO LAST: ${esc(last.count)} × ${esc(last.bp)}</div>` : ''}</div>
+    ${last ? `<div class="sb" data-so="undoCraft" style="margin-left:auto">${stArm === 'undo' ? 'TAP AGAIN TO UNDO' : 'UNDO LAST'}: ${esc(last.count)} × ${esc(last.bp)}</div>` : ''}</div>
     <div class="stops bps">${bps.slice().sort((a, b) => (b.can > 0) - (a.can > 0) || a.n.localeCompare(b.n)).map(card).join('')}</div>`;
 }
 // ---- the touch form (new order / add ore / change ore) with a number pad
 function openForm(kind, idv) {
   const here = ST && ST.here && ST.here.name || '';
-  if (kind === 'move') { SF = { kind, from: idv, station: '', ores: [], field: null, msg: '', fixed: true }; drawForm(); $('sform').classList.add('show'); return; }
+  if (kind === 'move' || kind === 'moveOne') {   // MOVE on a station: everything there is ticked; on a line: only that line
+    const p = (ST.stock || []).find(x => kind === 'move' ? x.station === idv : x.items.some(i => i.id === idv)); if (!p) return;
+    const ores = p.items.map(i => ({ id: i.id, name: i.name, unit: i.unit, ql: i.q, max: i.scu, scu: String(i.scu), on: kind === 'move' || i.id === idv })).sort((a, b) => b.on - a.on);
+    SF = { kind: 'move', from: p.station, station: '', ores, field: kind === 'moveOne' ? 'scu0' : null, fresh: true, msg: '', fixed: true }; drawForm(); $('sform').classList.add('show'); return; }
   if (kind === 'craft') { const b = (ST.bps || []).find(x => x.n === idv); if (!b || !b.recipe) return;
     SF = { kind, bp: b.n, count: 1, picks: Object.fromEntries(b.parts.map((p, i) => [i, p.options.map((o, k) => o.picked ? k : -1).filter(k => k >= 0)])), msg: '' };
     drawForm(); $('sform').classList.add('show'); return; }
@@ -927,7 +943,7 @@ function openForm(kind, idv) {
   else if (kind === 'scan') { SF = { kind, sub: localStorage.getItem('mfd.scanSub') || 'ore', station: here, ores: [], field: null, pick: false, msg: 'Hover an item in the game so its tooltip shows, then CAPTURE (or DRAW a new box around the tooltip bar).' };
     fetch('/api/scan/boxes').then(r => r.json()).then(j => { if (SF) { SF.boxes = j; drawForm(); } }).catch(() => { }); drawForm(); $('sform').classList.add('show'); return; }
   else { let it = null; for (const p of ST.stock || []) for (const i of p.items) if (i.id === idv) it = i; if (!it) return;
-    SF = { kind, id: it.id, station: it.station, ores: [{ name: it.name, scu: String(it.scu), q: it.q == null ? '' : String(it.q) }], field: 'scu0', msg: '', fixed: true }; }
+    SF = { kind, id: it.id, station: it.station, ores: [{ name: it.name, scu: String(it.scu), q: it.q == null ? '' : String(it.q) }], field: 'scu0', fresh: true, msg: '', fixed: true }; }
   drawForm(); $('sform').classList.add('show');
 }
 // same name key as stash.js (Gold, Gold (Ore) and gold all match)
@@ -987,21 +1003,22 @@ function drawForm() {
   if (SF && SF.kind === 'craft') return drawCraft();
   const f = SF, val = k => { const r = fieldRef(f, k); return r ? r.o[r.p] : ''; };
   const fld = (k, lbl, w) => `<div class="fld${f.field === k ? ' on' : ''}" data-ff="${k}" style="${w ? 'width:' + w + 'px' : ''}"><i>${lbl}</i>${esc(val(k) || '') || '&nbsp;'}</div>`;
-  const stations = [...new Set([f.station, ST && ST.here && ST.here.name, ...((ST && ST.stations) || []), ...COMMON_REFINERIES].filter(Boolean))].slice(0, 22);
-  const title = { order: 'NEW REFINERY ORDER', stock: 'ADD ORE TO YOUR STOCK', scan: 'SCANNED INVENTORY: CHECK IT, THEN ADD ALL', move: 'MOVE EVERYTHING AT ' + String(f.from || '').toUpperCase(), edit: 'CHANGE ' + (f.ores[0] && f.ores[0].name || '').toUpperCase() + ' AT ' + f.station.toUpperCase() }[f.kind];
-  const stChips = `<div class="chips">${stations.map(s => `<div class="chip${s === f.station ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`).join('')}</div>`;
-  const left = f.kind === 'move' ? `<h3>${esc(title)}</h3><div class="small">Pick where these really are, then SAVE.</div><h5>MOVE TO</h5>${stChips}`
+  const stations = [...new Set([f.station, ST && ST.here && ST.here.name, ...((ST && ST.stations) || []), ...COMMON_REFINERIES, ...(f.kind === 'order' ? [] : OTHER_PLACES)].filter(s => s && !(f.kind === 'move' && s === f.from)))].slice(0, 45);
+  const title = { order: 'NEW REFINERY ORDER', stock: 'ADD ORE TO YOUR STOCK', scan: 'SCANNED INVENTORY: CHECK IT, THEN ADD ALL', move: 'MOVE ORE FROM ' + String(f.from || '').toUpperCase(), edit: 'CHANGE ' + (f.ores[0] && f.ores[0].name || '').toUpperCase() + ' AT ' + f.station.toUpperCase() }[f.kind];
+  const stChips = `<div class="chips"><div class="chip${f.typing ? ' on' : ''}" data-ft="1">⌨ ${f.typing ? esc(f.station || '…') + ' ▏' : 'TYPE A NAME'}</div>${stations.filter(s => !f.typing || s !== f.station).map(s => `<div class="chip${s === f.station && !f.typing ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`).join('')}</div>`;
+  const left = f.kind === 'move' ? `<h3>${esc(title)}</h3><div class="small">1. Tick what you moved (right). 2. Tap where it is now. 3. SAVE.</div><h5>WHERE IT IS NOW</h5>${stChips}`
     : f.fixed ? `<h3>${esc(title)}</h3><div class="small">Set SCU to 0, or press DELETE, to remove it. Tap a place to move it there.</div><h5>WHERE IT IS</h5>${stChips}` : `<h3>${esc(title)}</h3>
     ${f.kind === 'scan' ? `<h5>WHAT YOU ARE SCANNING</h5><div class="chips">${[['ore', 'ORES / GEMS'], ['item', 'OTHER ITEMS']].map(([v, l]) => `<div class="chip${f.sub === v ? ' on' : ''}" data-fsub="${v}">${l}${f.boxes && f.boxes[v] ? ' · box saved' : ''}</div>`).join('')}</div>` : ''}
-    <h5>${f.kind === 'order' ? 'REFINERY' : 'WHERE IT IS'}</h5><div class="chips">${stations.map(s => `<div class="chip${s === f.station ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`).join('')}</div>
+    <h5>${f.kind === 'order' ? 'REFINERY' : 'WHERE IT IS'}</h5>${stChips}
     ${f.kind === 'order' ? `<h5>METHOD (OPTIONAL)</h5><div class="chips">${((ST && ST.methods) || []).map(m => `<div class="chip${m === f.method ? ' on' : ''}" data-fm="${esc(m)}">${esc(m)}</div>`).join('')}</div>` : ''}`;
-  const rows = f.ores.map((o, i) => `<div class="frow${o.unsure ? ' unsure' : ''}"><span class="nm">${esc(o.name)}</span>${fld('scu' + i, (o.unit || unitOf(o.name)) === 'pcs' ? 'PCS' : 'SCU', 110)}${fld('q' + i, 'QUALITY', 120)}${(f.kind === 'scan' && !f.refinery) || f.kind === 'stock' ? fld('k' + i, 'STACK ×', 110) + (Number(o.k) > 1 && Number(o.scu) > 0 ? `<span class="small">= ${amtTxt(Number(o.scu) * Number(o.k))}</span>` : '') : ''}${f.fixed ? '' : `<span class="x" data-fx="${i}">✕</span>`}</div>`).join('');
+  const rows = f.kind === 'move' ? f.ores.map((o, i) => `<div class="frow" style="opacity:${o.on ? 1 : .5}"><span class="nm" data-fon="${i}" style="padding:10px 0">${o.on ? '☑' : '☐'} ${esc(o.name)} <span class="small">${o.ql != null ? 'Q' + esc(o.ql) + ' · ' : ''}${amtTxt(o.max)} ${o.unit || unitOf(o.name)} there</span></span>${o.on ? fld('scu' + i, 'MOVE', 150) : ''}</div>`).join('') : f.ores.map((o, i) => `<div class="frow${o.unsure ? ' unsure' : ''}"><span class="nm">${esc(o.name)}</span>${fld('scu' + i, (o.unit || unitOf(o.name)) === 'pcs' ? 'PCS' : 'SCU', 110)}${fld('q' + i, 'QUALITY', 120)}${(f.kind === 'scan' && !f.refinery) || f.kind === 'stock' ? fld('k' + i, 'STACK ×', 110) + (Number(o.k) > 1 && Number(o.scu) > 0 ? `<span class="small">= ${amtTxt(Number(o.scu) * Number(o.k))}</span>` : '') : ''}${f.fixed ? '' : `<span class="x" data-fx="${i}">✕</span>`}</div>`).join('');
   const picker = f.pick && !(f.one && f.ores.length) && f.kind !== 'edit' ? `<h5>TAP AN ORE TO ADD IT</h5><div class="chips">${oreNames().map(n => `<div class="chip" data-fo="${esc(n)}">${esc(n)}</div>`).join('')}</div>` : (f.fixed || (f.one && f.ores.length) ? '' : `<div class="chips"><div class="chip" data-fp="1">+ ANOTHER ORE</div></div>`);
-  const mid = `<h5>ORES ${f.kind === 'order' ? '(WHAT THE REFINERY WILL GIVE YOU)' : ''}</h5>${rows || '<div class="small">None yet.</div>'}${picker}
+  const mid = `<h5>${f.kind === 'move' ? 'WHAT YOU MOVED (TAP TO TICK, CHANGE THE AMOUNT FOR PART OF IT)' : 'ORES'} ${f.kind === 'order' ? '(WHAT THE REFINERY WILL GIVE YOU)' : ''}</h5>${rows || '<div class="small">None yet.</div>'}${picker}
     ${f.kind === 'order' ? `<h5>TIME AND COST</h5><div class="frow">${fld('h', 'HOURS', 120)}${fld('m', 'MINUTES', 130)}${fld('cost', 'aUEC', 170)}</div>` : ''}`;
   const keepL = $('formColL') ? $('formColL').scrollTop : 0, keepM = $('formColM') ? $('formColM').scrollTop : 0;
-  $('sform').innerHTML = `<div class="colL fscroll" id="formColL">${left}</div><div class="colM fscroll" id="formColM">${mid}</div><div class="colR"><div class="msg">${esc(f.msg)}</div>
-    <div class="pad">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '⌫'].map(k => `<div data-fk="${k}">${k}</div>`).join('')}</div>
+  $('sform').innerHTML = `<div class="colL fscroll" id="formColL">${left}</div><div class="colM fscroll" id="formColM">${mid}</div><div class="colR${f.typing ? ' wide' : ''}"><div class="msg">${esc(f.msg)}</div>
+    ${f.typing ? `<div class="pad abc">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'].map(c => `<div data-fl="${c}">${c}</div>`).join('')}<div data-fl=" " style="grid-column:span 2">SPACE</div><div data-fl="⌫">⌫</div><div data-ft="1" style="grid-column:span 2">DONE</div></div>` : ''}
+    <div class="pad" style="${f.typing ? 'display:none' : ''}">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '⌫'].map(k => `<div data-fk="${k}">${k}</div>`).join('')}</div>
     <div class="fbtns"><div data-fb="cancel">CANCEL</div>${f.kind === 'edit' ? '<div class="del" data-fb="delete">DELETE</div>' : ''}${f.kind === 'order' || f.kind === 'scan' ? (f.busy ? '<div class="scanb busy">SCANNING…</div>' : `<div class="scanb" data-fb="draw">DRAW BOX</div><div class="scanb" data-fb="capture">CAPTURE</div>`) : ''}<div class="go" data-fb="save">${f.kind === 'scan' ? 'ADD ALL' : 'SAVE'}</div></div></div>`;
   for (const [id, top] of [['formColL', keepL], ['formColM', keepM]]) { const c = $(id); if (c) { c.scrollTop = top; dragScroll(c); } }
 }
@@ -1206,7 +1223,7 @@ async function stPost(body) {
   stAt = 0; await loadST(); return r;
 }
 async function formTap(e) {
-  const el = e.target.closest('[data-fk],[data-ff],[data-fs],[data-fm],[data-fo],[data-fx],[data-fp],[data-fb],[data-fc],[data-fpk],[data-fdd],[data-flm],[data-fsub]'); if (!el || !SF) return;
+  const el = e.target.closest('[data-fk],[data-ff],[data-fs],[data-fm],[data-fo],[data-fx],[data-fp],[data-fb],[data-fc],[data-fpk],[data-fdd],[data-flm],[data-fsub],[data-fon],[data-ft],[data-fl]'); if (!el || !SF) return;
   e.preventDefault(); const f = SF, d = el.dataset;
   if (f.saving) return;   // SAVE / ADD ALL / CRAFT / DELETE is still being sent: a second tap would send it twice
   f.msg = ''; if (d.fb !== 'delete') f.delArm = false;
@@ -1229,7 +1246,10 @@ async function formTap(e) {
   // the first key after a box is picked (or after a scan) replaces what's in it; later keys add to it
   if (d.fk) { const fresh = f.fresh; f.fresh = false; setVal(f.field, v0 => { const v = fresh ? '' : v0; return d.fk === '⌫' ? v.slice(0, -1) : d.fk === '.' ? (v.includes('.') || f.field === 'h' || f.field === 'm' || f.field === 'cost' || f.field[0] === 'q' || f.field[0] === 'k' ? v : (v || '0') + '.') : (v + d.fk).replace(/^0(\d)/, '$1').slice(0, 9); }); }
   else if (d.ff) { f.field = d.ff; f.fresh = true; }
-  else if (d.fs !== undefined) f.station = d.fs;
+  else if (d.fs !== undefined) { f.station = d.fs; f.typing = false; }
+  else if (d.ft) { f.typing = !f.typing; if (f.typing) f.station = ''; else f.station = f.station.trim(); }
+  else if (d.fl) { const s = f.station; f.station = d.fl === '⌫' ? s.slice(0, -1) : (s + (s && !/[ -]$/.test(s) && !/\d/.test(s.slice(-2)) && /[a-z]/i.test(d.fl) ? d.fl.toLowerCase() : d.fl)).slice(0, 40); }
+  else if (d.fon !== undefined) { const o = f.ores[+d.fon]; if (o) { o.on = !o.on; f.field = o.on ? 'scu' + d.fon : null; f.fresh = true; } }
   else if (d.fm !== undefined) f.method = f.method === d.fm ? '' : d.fm;
   else if (d.fo) { f.ores.push({ name: d.fo, scu: '', q: '' }); f.field = 'scu' + (f.ores.length - 1); f.pick = false; }
   else if (d.fx !== undefined) { f.ores.splice(+d.fx, 1); f.field = null; }
@@ -1240,12 +1260,17 @@ async function formTap(e) {
   else if (d.fb === 'cancel') { if (f.drawing) toast('Press Esc on your main monitor to close the box there'); $('sform').classList.remove('show'); SF = null; return; }
   else if (d.fb === 'delete' && !f.delArm) { f.delArm = true; f.msg = 'Tap DELETE again to remove this line';   // one tap between CANCEL and SAVE must not delete
     setTimeout(() => { if (SF === f && f.delArm) { f.delArm = false; f.msg = ''; drawForm(); } }, 4000); }
-  else if (d.fb === 'delete') { f.saving = true; await stPost({ op: 'delStock', id: f.id }); $('sform').classList.remove('show'); SF = null; return; }
+  else if (d.fb === 'delete') { f.saving = true; const r = await stPost({ op: 'delStock', id: f.id }); f.saving = false; if (!r.ok) { f.delArm = false; f.msg = r.message || 'Could not delete it'; return drawForm(); } $('sform').classList.remove('show'); SF = null; return; }
   else if (d.fb === 'save') {
     // stack × amount: 3 boxes of 4 SCU are saved as 12 SCU
     const ores = f.ores.map(o => ({ name: o.name, scu: Number(o.scu) * (Number(o.k) > 0 ? Number(o.k) : 1), q: o.q === '' || o.q == null ? null : Number(o.q), unit: o.unit }));
     let body;
-    if (f.kind === 'move') body = f.station && f.station !== f.from ? { op: 'moveStation', from: f.from, to: f.station } : (f.msg = 'Pick the place they are really at', null);
+    f.station = f.station.trim(); f.typing = false;
+    if (f.kind === 'move') { const mv = f.ores.filter(o => o.on);
+      if (!mv.length) f.msg = 'Tick what you moved'; else if (!f.station || f.station === f.from) f.msg = 'Tap the place it is at now';
+      else if (mv.some(o => !(Number(o.scu) > 0) || Number(o.scu) > o.max)) f.msg = 'The amount must be more than 0 and not more than you have there';
+      else body = { op: 'moveItems', to: f.station, items: mv.map(o => ({ id: o.id, scu: Number(o.scu) })) }; }
+    else if (f.kind === 'edit' && f.ores[0].scu === '') f.msg = 'Type the SCU (DELETE removes the line)';
     else if (f.kind === 'edit') body = { op: 'setStock', id: f.id, scu: ores[0].scu || 0, q: ores[0].q, station: f.station };
     else if (!f.station) f.msg = 'Pick a ' + (f.kind === 'order' ? 'refinery' : 'place') + ' on the left';
     else if (!ores.length || ores.some(o => !(o.scu > 0))) f.msg = 'Each ore needs its SCU';
@@ -1264,6 +1289,7 @@ async function stashTap(e) {
   if (d.sv) { stashView = d.sv; stArm = ''; localStorage.setItem('mfd.stashView', stashView); return renderPage(); }
   if (d.sf) return openForm(d.sf, d.id);
   if (d.so === 'delOrder' && stArm !== d.id) { stArm = d.id; renderPage(); setTimeout(() => { if (stArm === d.id) { stArm = ''; renderPage(); } }, 4000); return; }
+  if (d.so === 'undoCraft' && stArm !== 'undo') { stArm = 'undo'; renderPage(); setTimeout(() => { if (stArm === 'undo') { stArm = ''; renderPage(); } }, 4000); return; }   // a double tap must not undo two crafts
   stArm = '';
   const body = d.so === 'sale' ? { op: 'sale', key: d.key, take: d.take === '1', here: ST && ST.here && ST.here.name } : d.so === 'wanted' ? { op: 'wanted', name: d.name, on: d.on === '1' } : { op: d.so, id: d.id };
   const r = await stPost(body); if (!r.ok && r.message) toast(r.message);
@@ -1446,7 +1472,7 @@ setInterval(tick, 1000); tick();
 
 // ---------------- set up keys ----------------
 async function openSetup() {
-  const r = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{}' })).json();
+  let r; try { r = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{}' })).json(); } catch { return toast('Panel service not answering: try again'); }
   const plan = r.plan || [];
   $('modalBody').innerHTML = plan.length
     ? `<p>${plan.length} panel buttons have no keyboard key in Star Citizen. This gives each one a spare key combo (Right Ctrl / Right Alt + numpad or F-keys) that nothing else uses. Your own binds are not touched, and your keybind file is backed up first.<br><b>Star Citizen must be closed.</b></p>
@@ -1457,7 +1483,7 @@ async function openSetup() {
   $('mCancel').addEventListener('pointerdown', () => $('modal').classList.remove('show'));
   const go = $('mGo');
   if (go) { let t; go.addEventListener('pointerdown', () => { go.textContent = 'KEEP HOLDING…'; t = setTimeout(async () => {
-      const res = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{"apply":true}' })).json();
+      let res; try { res = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{"apply":true}' })).json(); } catch { res = { ok: false, message: 'Panel service not answering: try again' }; }
       $('modal').classList.remove('show'); toast(res.ok ? `Added ${res.added} keys. Backup saved.` : res.message, res.ok); loadLayout(); }, 1200); });
     const stop = () => { clearTimeout(t); go.textContent = 'HOLD TO ADD KEYS'; };   // lifting, sliding off or a cancelled touch all stop it
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) go.addEventListener(ev, stop); }
@@ -1472,12 +1498,13 @@ const gameText = v => typeof v === 'string' ? (/[<>"'`]/.test(v) ? v.replace(/</
 function setHtml(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; } }
 function connect() {
   const es = new EventSource('/events');
+  es.onopen = () => { layoutVersion = -1; };   // the service may have restarted with another layout under the same number
   es.addEventListener('decktap', e => { try { window.deckRelay && deckRelay.onTap(JSON.parse(e.data)); } catch { } });   // a Stream Deck key tapped something on this panel
   es.onmessage = e => {
     S = gameText(JSON.parse(e.data));
     glCheck(); stCheck();
-    if (S.layoutVersion !== layoutVersion && !layoutLoading) { const v = S.layoutVersion; layoutLoading = true;
-      loadLayout().then(ok => { if (ok) layoutVersion = v; }).finally(() => { layoutLoading = false; }); }   // only marked loaded once it really loaded
+    if (S.layoutVersion !== layoutVersion && !layoutLoading && Date.now() - layoutFailAt > 3000) { const v = S.layoutVersion; layoutLoading = true;
+      loadLayout().then(ok => { if (ok) layoutVersion = v; else layoutFailAt = Date.now(); }).finally(() => { layoutLoading = false; }); }   // only marked loaded once it really loaded
     const live = S.connected && !S.stale;
     $('dot').className = live ? 'on' : ''; $('link').textContent = live ? (S.mock ? 'MOCK' : (S.channel || 'LIVE')) : 'OFFLINE';
     const inGame = live && (S.actor || S.vehicle);

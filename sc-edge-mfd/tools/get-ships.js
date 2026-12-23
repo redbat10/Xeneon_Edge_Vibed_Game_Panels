@@ -5,7 +5,8 @@
 const fs = require('fs'), path = require('path');
 const DIR = path.join(__dirname, '..', 'icons', 'ships');
 const API = 'https://api.fleetyards.net/v1/models';
-const only = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
+const oi = process.argv.indexOf('--only');
+const only = (oi > 0 ? process.argv[oi + 1] || '' : (process.argv.find(a => a.startsWith('--only=')) || '').slice(7)).split(',').filter(Boolean);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // accept only real WebP/PNG/JPEG images under 2 MB; report whether a WebP has transparency
 function check(buf) {
@@ -42,7 +43,7 @@ async function get(url, tries = 3) {
       try {
         const buf = Buffer.from(await (await get(url)).arrayBuffer()), kind = check(buf);
         if (kind !== 'webp') throw new Error(kind);
-        fs.writeFileSync(full, buf); entry[view] = file; got++; bytes += buf.length;
+        fs.writeFileSync(full + '.tmp', buf); fs.renameSync(full + '.tmp', full); entry[view] = file; got++; bytes += buf.length;
       } catch (e) { bad.push(`${id} ${view} (${e.message})`); }
       await wait(150);   // be polite to their server
     }

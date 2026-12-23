@@ -23,6 +23,8 @@ const KEY_TARGET = (opt('key-target', 'StarCitizen') || '').toLowerCase(); // ke
 const HERE = __dirname;
 let MINING_BUSY = false;   // one mining-data download at a time
 const LOG = path.join(HERE, 'bridge.log');
+// keep the log from growing for months: over 2 MB it becomes bridge.log.old at the next start
+try { if (fs.statSync(LOG).size > 2e6) fs.renameSync(LOG, LOG + '.old'); } catch { }
 const SVC = '/sc.game.telemetry.v1.GameTelemetryService/';
 
 function log(...a) {
@@ -62,13 +64,14 @@ function ensureSchema() {
   if (key === schemaFail.key && Date.now() - schemaFail.at < 60000) return;   // it just failed: heavy re-read once a minute, not every 3 s
   const cache = path.join(HERE, 'cache', 'schema-' + pick.ch + '-' + st.size + '.json');
   try {
-    if (fs.existsSync(cache)) schema = JSON.parse(fs.readFileSync(cache));
+    let saved = null; if (fs.existsSync(cache)) try { saved = JSON.parse(fs.readFileSync(cache)); } catch { log('Saved schema is damaged: reading it from the game again'); }
+    if (saved && saved.messages) schema = saved;
     else {
       log('Reading telemetry schema from', pick.exe, '(one time per game patch)');
       const s = pb.loadSchema(pick.exe);
       schema = { messages: s.messages, enums: s.enums, services: s.services };
       fs.mkdirSync(path.dirname(cache), { recursive: true });
-      fs.writeFileSync(cache, JSON.stringify(schema));
+      fs.writeFileSync(cache + '.tmp', JSON.stringify(schema)); fs.renameSync(cache + '.tmp', cache);
     }
     schemaKey = key; channel = pick.ch;
     const methods = (schema.services[0]?.method || []).map(m => m.name);
@@ -92,7 +95,7 @@ function ensureBindings() {
 }
 let dirtyLayout = true;
 let sender = null;
-function getSender() { if (!sender || sender.ps.exitCode !== null) sender = new keys.KeySender(log); return sender; }
+function getSender() { if (!sender || sender.dead || sender.ps.exitCode !== null) { const old = sender; sender = new keys.KeySender(log); if (old) sender.takeOver(old); } return sender; }
 
 function comboFor(name) {
   if (!bindings) return null;
@@ -188,7 +191,10 @@ async function cursorFix(name) {
 }
 async function pressNow(name, phase, ms) {
   if (BLOCKED.has(name)) return { ok: false, status: 'BLOCKED_BY_PANEL' };
+  const was = phase === 'up' && holding.get(name);   // a held KEY is let go the way it went down, even if the button's route changed meanwhile
+  if (was && was.combo) { holding.delete(name); earlyUp.delete(name); clearTimeout(was.safety); if (was.wheelTimer) clearInterval(was.wheelTimer); else getSender().up(was.combo); return { ok: true, status: 'RELEASED' }; }
   const route = routeFor(name);
+  if (was && route !== 'api') { holding.delete(name); return { ok: true, status: 'RELEASED' }; }   // pressed straight in the game, and that link is gone
   if (route === 'api') {
     if (phase === 'down') { holding.set(name, { started: Date.now() }); return { ok: true, status: 'HOLDING' }; }
     let hold;
@@ -211,7 +217,10 @@ async function pressNow(name, phase, ms) {
   if (phase === 'down') {
     const old = holding.get(name);   // a second 'down' (lost lift, two fingers): let the first one go before holding again
     if (old) { holding.delete(name); clearTimeout(old.safety); if (old.wheelTimer) clearInterval(old.wheelTimer); else s.up(old.combo); }
-    if (wheel) { s.down(combo); const t = setInterval(() => s.down(combo), 90); holding.set(name, { combo, wheelTimer: t }); }
+    if (wheel) {   // scrolls while held, but only while the game is in front (checked about twice a second)
+      s.down(combo); let n = 0; const t = setInterval(async () => { s.down(combo);
+        if (++n % 5 === 0 && KEY_TARGET !== '*' && !(await s.foreground()).toLowerCase().startsWith(KEY_TARGET)) clearInterval(t); }, 90);
+      holding.set(name, { combo, wheelTimer: t }); }
     else { s.down(combo); holding.set(name, { combo }); }
     const eu = earlyUp.get(name); earlyUp.delete(name);
     if (eu && Date.now() - eu < 3000) {       // finger already lifted: short hold, then let go
@@ -442,9 +451,9 @@ function applyFrame(f) {
 let client = null;
 function getClient() {
   if (client && !client.closed && !client.destroyed) return client;
-  client = http2.connect(GAME_ADDR);
+  const me = client = http2.connect(GAME_ADDR);
   client.on('error', () => { });
-  client.on('close', () => { client = null; });
+  client.on('close', () => { if (client === me) client = null; });   // a late close of an old link must not drop the new one
   return client;
 }
 // 5.0: clients must send 'authorization: Bearer <passphrase>'. The game generates it and saves it in the
@@ -486,6 +495,7 @@ function grpcCall(method, reqType, resType, reqObj, { stream = false, onMsg, tim
     });
     req.on('end', () => { clearTimeout(timer); if (status && status !== '0') reject(new Error('grpc ' + status + ' ' + (() => { try { return decodeURIComponent(msg); } catch { return msg; } })())); else resolve(last); });
     req.on('error', e => { clearTimeout(timer); reject(e); });
+    req.on('close', () => { clearTimeout(timer); reject(new Error('closed')); });   // ended without saying so: the loop connects again (no effect after a normal end)
     req.end(frameMsg(pb.encodeMessage(schema, reqType, reqObj || {})));
   });
 }
@@ -613,7 +623,9 @@ setInterval(() => { for (const r of clients) sse(r, ': ping\n\n'); }, 15000);
 // a frozen tab or sleeping tablet stops reading: past 1 MB waiting, drop it (it reconnects when it wakes) instead of buffering all night
 function sse(r, data) { if (r.writableLength > 1e6) { clients.delete(r); try { r.destroy(); } catch { } return; } r.write(data); }
 
-const server = http.createServer(async (req, res) => {
+// an unexpected error answers 500 instead of leaving the page waiting for ever
+const server = http.createServer((req, res) => handle(req, res).catch(e => { log('request error', (req.url || '').split('?')[0], e && e.stack || e); try { if (!res.headersSent) res.writeHead(500); res.end(); } catch { } }));
+async function handle(req, res) {
   let url; try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }   // e.g. "//": a bad address must not stop the service
   // Only the panel page and the host window may act: block other websites (no CORS, custom header required,
   // and the Host header must be our loopback address to stop DNS-rebinding tricks).
@@ -621,8 +633,9 @@ const server = http.createServer(async (req, res) => {
   const acting = req.method !== 'GET' || url.pathname === '/api/tap';
   if (!hostOk || (acting && req.headers['x-mfd'] !== '1')) { res.writeHead(403); return res.end('forbidden'); }
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/mfd.html')) {
+    let buf; try { buf = fs.readFileSync(path.join(HERE, 'mfd.html')); } catch { res.writeHead(404); return res.end('mfd.html is missing: unzip the panel again'); }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*" });   // only pages on this PC may show it in a frame
-    return res.end(fs.readFileSync(path.join(HERE, 'mfd.html')));
+    return res.end(buf);
   }
   // ship pictures: only plain file names from icons/ships
   const sm = req.method === 'GET' && url.pathname.match(/^\/ships\/([a-z0-9_]+-(?:top|side)\.webp|index\.json)$/);
@@ -753,8 +766,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && (url.pathname === '/editor' || url.pathname === '/editor.html')) {
+    let buf; try { buf = fs.readFileSync(path.join(HERE, 'editor.html')); } catch { res.writeHead(404); return res.end('editor.html is missing: unzip the panel again'); }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*" });   // only pages on this PC may show it in a frame
-    return res.end(fs.readFileSync(path.join(HERE, 'editor.html')));
+    return res.end(buf);
   }
   // mining data (RS table + ores per place): read the saved copy; update only when the user presses Update
   if (req.method === 'GET' && url.pathname === '/api/mining') {
@@ -852,7 +866,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   res.writeHead(404); res.end('not found');
-});
+}
 server.listen(PORT, '127.0.0.1', () => log(`SC Edge MFD bridge on http://127.0.0.1:${PORT}/ ${MOCK ? '(MOCK DATA)' : ''}`));
 server.on('error', e => { log('Server error:', e.message); process.exit(1); });
 

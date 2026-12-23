@@ -72,6 +72,7 @@ function extract(p4kPath, wanted) {
 
 // one pass: every entry whose name matches `re` -> { name: Buffer }
 function extractMatching(p4kPath, re, max = 500) {
+  if (typeof zlib.zstdDecompressSync !== 'function') throw new Error('This Node.js (' + process.version + ') is too old to read the game files: use the runtime\\node.exe that comes with the panel, or Node 24 or newer');
   const fd = fs.openSync(p4kPath, 'r'), out = {};
   try {
     const { cdOff, cdSize } = findCentralDir(fd, fs.fstatSync(fd).size);

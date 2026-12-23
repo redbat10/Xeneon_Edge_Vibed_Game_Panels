@@ -37,7 +37,7 @@ fs.writeFileSync(path.join(OUT, 'icons', 'README.txt'), 'ships/: top/side ship p
 const marks = [process.env.USERNAME, 'AI-Work', 'discord.env', ...String(process.env.EB_PRIVATE_WORDS || '').split(',').map(x => x.trim())].filter(Boolean);
 try { const sc = require('../scdir').find(); for (const ch of ['LIVE', 'PTU', 'EPTU']) { try { const v = (fs.readFileSync(path.join(sc, ch, 'user.cfg'), 'utf8').match(/passphrase\s*=\s*(\S+)/) || [])[1]; if (v && v.length > 6) marks.push(v); } catch { } } } catch { }
 const bad = []; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p);
-  else if (/\.(js|ps1|vbs|cmd|md|html|json|xml|txt)$/i.test(e.name) && !p.includes('runtime') && !/make-share\.js$/.test(p)) { const t = fs.readFileSync(p, 'utf8');
+  else if (/\.(js|ps1|vbs|cmd|md|html|json|xml|txt)$/i.test(e.name) && !/^runtime([\\/]|$)/.test(path.relative(OUT, p)) && !/make-share\.js$/.test(p)) { const t = fs.readFileSync(p, 'utf8');
     if (marks.some(k => t.toLowerCase().includes(k.toLowerCase()))) bad.push(path.relative(OUT, p)); } } };
 walk(OUT);
 if (bad.length) { console.error('PERSONAL DATA FOUND, not zipping:', bad.join(', ')); process.exit(1); }

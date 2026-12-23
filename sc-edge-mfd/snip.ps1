@@ -14,11 +14,14 @@ Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class SnipWin {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 }
 '@
-[void][SnipWin]::SetProcessDPIAware()   # real pixels, not Windows' scaled ones
+# real pixels on every monitor, also when the game is on one with other scaling than the main one
+$dpi = $false; try { $dpi = [SnipWin]::SetProcessDpiAwarenessContext([IntPtr](-4)) } catch {}
+if (-not $dpi) { [void][SnipWin]::SetProcessDPIAware() }
 
 function Done($obj) { [Console]::Out.WriteLine(($obj | ConvertTo-Json -Compress)); exit 0 }
 function ParseBox($s) { if ($s -match '^\s*(\d+),(\d+),(\d+),(\d+)\s*$') { return New-Object System.Drawing.Rectangle ([int]$matches[1]), ([int]$matches[2]), ([int]$matches[3]), ([int]$matches[4]) } return $null }

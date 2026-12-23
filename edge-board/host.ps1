@@ -18,7 +18,7 @@ using System.Collections.Concurrent; using System.Collections.Generic; using Sys
 public class EdgeBoardHost : Form {
   public IntPtr Child = IntPtr.Zero; public int TopCrop = 0; public string Api = "";
   BlockingCollection<KeyValuePair<int, string>> q = new BlockingCollection<KeyValuePair<int, string>>();   // (when, tap url)
-  bool down = false, touchDown = false; uint touchId = 0; Point lastTouch;
+  bool down = false, touchDown = false; uint touchId = 0; const int OFF = -9999;   // lifting far off the board = "never mind": held keys are let go, nothing is pressed
   [DllImport("user32.dll")] static extern bool GetPointerType(uint id, out uint type);
   public EdgeBoardHost() {
     FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; BackColor = Color.Black;
@@ -26,16 +26,17 @@ public class EdgeBoardHost : Form {
     var t = new Thread(() => { var http = new HttpClient(); http.DefaultRequestHeaders.Add("x-eb", "1"); http.Timeout = TimeSpan.FromSeconds(3);
       foreach (var e in q.GetConsumingEnumerable()) {
         // if the service stalled, don't replay old taps seconds later; of several queued moves only the newest matters
-        if (Environment.TickCount - e.Key > 1000) continue;
+        bool up = e.Value.Contains("type=up");   // a lift is always sent, and tried again until it arrives (or a press would stay stuck)
+        if (!up && Environment.TickCount - e.Key > 1000) continue;
         if (e.Value.Contains("type=move") && q.Count > 0) continue;
-        try { using (var r = http.GetAsync(e.Value).Result) { } } catch { } } });
+        for (int n = 0; n < (up ? 4 : 1); n++) { try { using (var r = http.GetAsync(e.Value).Result) { if (r.IsSuccessStatusCode) break; } } catch { } if (up) Thread.Sleep(150); } } });
     t.IsBackground = true; t.Start();
   }
   public Rectangle EdgeRect, DiscordRect; public bool PointerReturn = true, HideMembers = true;
   // Ask the service every 0.7 s: master switch on? Discord docked, and on which third?
   public void StartWatch() {
     var t = new Thread(() => { var http = new HttpClient(); http.DefaultRequestHeaders.Add("x-eb", "1"); http.Timeout = TimeSpan.FromSeconds(3); bool? lastShow = null; string lastLayout = "";
-      while (true) {
+      while (true) { try {
         string st = null; try { st = http.GetStringAsync(Api + "/api/host?on=" + Uri.EscapeDataString(EdgeName) + "&w=" + EdgeRect.Width + "&h=" + EdgeRect.Height).Result; } catch { }
         if (st == null) { Thread.Sleep(1500); continue; }               // service restarting: change nothing
         // which screen? "auto" or a screen name picked in settings (e.g. \\.\DISPLAY2)
@@ -82,9 +83,10 @@ public class EdgeBoardHost : Form {
         else { var tk = System.Text.RegularExpressions.Regex.Match(st, "\"tuck\":\"([\\w .()-]{1,60})\"");
           if (tk.Success) AppTuck(tk.Groups[1].Value); else AppHome(); }
         edgeWasLost = false; Thread.Sleep(700);   // one pass after the Edge came back is enough
-      } });
+      } catch (Exception ex) { DLog("watch: " + ex.Message); Thread.Sleep(1500); } } });   // one odd moment must not end the board
     t.IsBackground = true; t.Start();
   }
+  public void AllHome() { DiscordHome(); AppHome(); }   // before the host ends for good: nothing stays always-on-top on the Edge
   public string Want = "auto", EdgeName = "";
   // Which screen gets the board:
   //  1. the one picked in settings (by its Windows name, \\.\DISPLAYn), if it is connected;
@@ -193,7 +195,9 @@ public class EdgeBoardHost : Form {
   }
   void DiscordHome() {
     // we docked it if we remember it, or if the marker file says so (after a restart, or if our memory got reset)
-    bool ours = placed || System.IO.File.Exists(HomeFile + ".docked"); if (!ours) return; placed = false;
+    bool ours = placed || System.IO.File.Exists(HomeFile + ".docked"); if (!ours) return;
+    IntPtr busy = DiscordWindow(); if (busy != IntPtr.Zero && IsHungAppWindow(busy)) return;   // not responding: moving it now would freeze this loop; try next pass
+    placed = false;
     string mark = ""; try { mark = System.IO.File.ReadAllText(HomeFile + ".docked"); System.IO.File.Delete(HomeFile + ".docked"); } catch { }
     IntPtr d = DiscordWindow(); if (d == IntPtr.Zero) return;
     Members(d, false);
@@ -276,8 +280,8 @@ public class EdgeBoardHost : Form {
     IntPtr d = AppWindow(proc); if (d == IntPtr.Zero) return;
     RECT r; GetWindowRect(d, out r);
     IntPtr behind = Behind(d); int gen = ++appGen;
-    SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
-    SetWindowPos(d, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // behind what you're using (your game), not on top of it
+    SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);
+    SetWindowPos(d, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);   // behind what you're using (your game), not on top of it
     var z = new Thread(() => { for (int i = 0; i < 40; i++) { Thread.Sleep(300); if (gen != appGen) return;
         if ((GetWindowLongPtr(d, -20).ToInt64() & 0x8) != 0) { SetWindowPos(d, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);
           if (behind != new IntPtr(-2)) SetWindowPos(d, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000); } } });
@@ -350,14 +354,15 @@ public class EdgeBoardHost : Form {
       // Touch arrives as WM_POINTER messages. Handling them here stops Windows turning the touch into a mouse move,
       // so the cursor never jumps to the Edge and the game never sees a mouse movement.
       case 0x024B: m.Result = (IntPtr)3; return;                      // WM_POINTERACTIVATE -> PA_NOACTIVATE
-      case 0x024C: if (touchDown) { touchDown = false; Fwd("up", lastTouch.X, lastTouch.Y); } break;   // WM_POINTERCAPTURECHANGED: the lift will never come (board resized/hidden under the finger)
+      case 0x024C: if (touchDown && ((uint)((long)m.WParam & 0xFFFF)) == touchId) { touchDown = false; Fwd("up", OFF, OFF); } break;   // WM_POINTERCAPTURECHANGED: the lift will never come (board resized/hidden under the finger)
       case 0x0246: case 0x0245: case 0x0247: {                        // WM_POINTERDOWN / UPDATE / UP
         uint id = (uint)((long)m.WParam & 0xFFFF); uint type;
         if (GetPointerType(id, out type) && (type == 2 || type == 3)) { // PT_TOUCH, PT_PEN
           long lp = m.LParam.ToInt64(); var sp = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)); var cp = PointToClient(sp);
           // one finger at a time: a palm or second finger is ignored until the first one lifts
-          if (m.Msg == 0x0246) { if (touchDown && id != touchId) { m.Result = IntPtr.Zero; return; } touchDown = true; touchId = id; lastTouch = cp; Fwd("down", cp.X, cp.Y); }
-          else if (m.Msg == 0x0245) { if (touchDown && id == touchId) { lastTouch = cp; Fwd("move", cp.X, cp.Y); } }
+          if (m.Msg == 0x0246) { uint t0; if (touchDown && id != touchId) { if (GetPointerType(touchId, out t0)) { m.Result = IntPtr.Zero; return; } Fwd("up", OFF, OFF); }   // the first finger is gone but its lift got lost: end it, or touch would stay dead
+            touchDown = true; touchId = id; Fwd("down", cp.X, cp.Y); }
+          else if (m.Msg == 0x0245) { if (touchDown && id == touchId) Fwd("move", cp.X, cp.Y); }
           else { if (touchDown && id == touchId) { touchDown = false; Fwd("up", cp.X, cp.Y); } }
           m.Result = IntPtr.Zero; return;
         }
@@ -366,7 +371,8 @@ public class EdgeBoardHost : Form {
       case 0x0201: { down = true; Capture = true; var p = Pt(m.LParam); Fwd("down", p.X, p.Y); m.Result = IntPtr.Zero; return; } // LBUTTONDOWN
       case 0x0202: { if (down) { down = false; Capture = false; var p = Pt(m.LParam); Fwd("up", p.X, p.Y); ReturnCursor(); } m.Result = IntPtr.Zero; return; }
       case 0x0200: { if (down) { var p = Pt(m.LParam); Fwd("move", p.X, p.Y); } m.Result = IntPtr.Zero; return; }
-      case 0x0203: { var p = Pt(m.LParam); Fwd("down", p.X, p.Y); down = true; m.Result = IntPtr.Zero; return; }
+      case 0x0203: { var p = Pt(m.LParam); down = true; Capture = true; Fwd("down", p.X, p.Y); m.Result = IntPtr.Zero; return; }
+      case 0x0215: if (down) { down = false; Fwd("up", OFF, OFF); } break;   // WM_CAPTURECHANGED: another window (UAC, lock screen, Alt+Tab) took the mouse: the lift will never come
       case 0x007B: m.Result = IntPtr.Zero; return;                       // WM_CONTEXTMENU: ignore
     }
     base.WndProc(ref m);
@@ -520,6 +526,11 @@ $host_.StartCursorHelper(); $host_.StartTouchWatch()
 $host_.QuietTouch()
 "Edge Board hosted on $nm at $X,$Y ${W}x$H (page insets $($host_.Pads())); $gb; taps forwarded, focus never taken."
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 2000
-$t.Add_Tick({ if (-not [EdgeBoardHost]::IsWindow($host_.Child)) { $host_.Close() } })
+$script:lost = $false; $began = Get-Date
+$t.Add_Tick({ if (-not [EdgeBoardHost]::IsWindow($host_.Child)) { $script:lost = $true; if (((Get-Date) - $began).TotalSeconds -le 60) { $host_.AllHome() }; $host_.Close() } })
 $t.Start()
 [System.Windows.Forms.Application]::Run($host_)
+# the board's Chrome crashed or restarted itself for an update: start again (not when it dies right after starting, over and over)
+if ($script:lost -and ((Get-Date) - $began).TotalSeconds -gt 60) {
+  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$here\host.ps1`" -Url $Url -CdpPort $CdpPort"
+}

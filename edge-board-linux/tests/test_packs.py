@@ -173,6 +173,20 @@ class Zips(unittest.TestCase):
         self.assertEqual(pk["game"]["id"], "example-panel")
 
 
+class NotAGame(unittest.TestCase):
+    def test_terminals_cannot_be_named_as_a_game(self):
+        for p in ("gnome-terminal-", "gnome-terminal-server", "Terminator", "wezterm-gui", "foot", "navigator", "bash"):
+            probs = []
+            packs.normalize({"id": "x-test", "name": "X", "process": p, "panel": {"type": "buttons"}}, probs)
+            self.assertTrue(any("not a game" in s for s in probs), p)
+
+    def test_games_still_allowed(self):
+        for p in ("StarCitizen.exe", "factorio", "gnome-chess"):
+            probs = []
+            packs.normalize({"id": "x-test", "name": "X", "process": p, "panel": {"type": "buttons", "columns": float("inf")}}, probs)
+            self.assertEqual(probs, [], p)
+
+
 class Running(unittest.TestCase):
     def test_this_test_is_running(self):
         # python3 is running this test, so a pack watching "python3" would see it (comm match)
