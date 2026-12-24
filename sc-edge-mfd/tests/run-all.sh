@@ -13,7 +13,7 @@ for i in $(seq 1 40); do curl -s -m 1 -o /dev/null http://127.0.0.1:29440/api/st
 echo "fresh mock bridge started" 
 run() { local name=$1; shift; local out; out=$("$NODE" "$@" 2>&1); local code=$?; local last; last=$(printf '%s\n' "$out" | grep -v '^\s*$' | tail -1)
   if [ $code -ne 0 ] || printf '%s' "$out" | grep -q '^FAIL'; then fails=$((fails+1)); echo "FAIL $name: $last"; printf '%s\n' "$out" | grep '^FAIL' | head -5; else echo "ok   $name: $last"; fi; }
-for f in bridge.js keys.js deck.js deck-relay.js flags.js custom.js layout.js stash.js gamelog.js ocr-parse.js mining.js streamdeck/com.redbat10.scpanel.sdPlugin/plugin.js tools/deck-view.js tools/set-display.js tools/make-share.js tools/make-deck-profiles.js; do
+for f in bridge.js keys.js net.js places.js parts.js p4k.js deck.js deck-relay.js flags.js custom.js layout.js stash.js gamelog.js ocr-parse.js mining.js streamdeck/com.redbat10.scpanel.sdPlugin/plugin.js tools/deck-view.js tools/set-display.js tools/make-share.js tools/make-deck-profiles.js; do
   "$NODE" --check "$f" 2>/dev/null || { echo "FAIL syntax $f"; fails=$((fails+1)); }; done
 python -c "import re;t=open('mfd.html',encoding='utf-8').read();open('cache/mfdcheck.js','w',encoding='utf-8').write('\n'.join(m.group(1) for m in re.finditer(r'<script>(.*?)</script>',t,re.S)))" && { "$NODE" --check cache/mfdcheck.js 2>/dev/null || { echo "FAIL syntax mfd.html"; fails=$((fails+1)); }; }
 python -c "import re;t=open('editor.html',encoding='utf-8').read();open('cache/edcheck.js','w',encoding='utf-8').write('\n'.join(m.group(1) for m in re.finditer(r'<script>(.*?)</script>',t,re.S)))" && { "$NODE" --check cache/edcheck.js 2>/dev/null || { echo "FAIL syntax editor.html"; fails=$((fails+1)); }; }
@@ -23,6 +23,13 @@ run stash tests/stash-test.js
 run stash-recipe tests/stash-recipe-test.js
 run late-log tests/late-log-test.js
 run stash-move tests/stash-move-test.js
+run move-form tests/move-form-shot.js
+run telemetry tests/telemetry-test.js
+run mfd-drawer tests/mfd-drawer-test.js
+run ship-mfd tests/ship-mfd-test.js
+run rs-place tests/rs-place-test.js
+run gunner-tabs tests/gunner-tabs-test.js
+run hostile-name tests/hostile-name-test.js
 run ocr-parse tests/ocr-parse-test.js
 run haul-custom tests/haul-custom-test.js
 run display-settings tests/display-settings-test.js

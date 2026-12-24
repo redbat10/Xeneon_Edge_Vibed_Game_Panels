@@ -263,6 +263,12 @@ function appsToPanel(apps, force) {
 }
 window.addEventListener('message', async e => {
   const f = $('game-frame'); if (!f || e.source !== f.contentWindow || !e.data || typeof e.data !== 'object') return;
+  if (e.data.type === 'eb-discord-home') {   // the panel wants the space Discord is docked in: only ever sends Discord back, never docks it
+    if (!LAST || !LAST.docked) return;
+    const r = await send('discord_home');
+    if (r && 'docked' in r) { LAST.docked = r.docked; applyConf(LAST.conf, r.docked); }
+    return;
+  }
   if (e.data.type === 'eb-apps?') return appsToPanel(LAST && LAST.apps, true);
   if (e.data.type === 'eb-app' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(e.data.id || ''))) {
     const r = await send('app', { id: e.data.id, do: ['dock', 'undock', 'toggle'].includes(e.data.do) ? e.data.do : 'toggle' });

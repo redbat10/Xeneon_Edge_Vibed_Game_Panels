@@ -125,12 +125,13 @@
   .mine .mbtns { display: flex; gap: 6px; margin-top: 6px; } .mine .mb { flex: 1; text-align: center; border: 1px solid var(--acc); border-radius: 5px; padding: 9px 4px; font-size: 12px; font-weight: 700; letter-spacing: .14em; color: #041018; background: var(--acc); }
   .mine .mb:active { background: var(--line); } .mine h4 .pl { color: var(--acc); cursor: pointer; }
   .mview { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
-  .mview .top { display: flex; gap: 8px; align-items: center; } .mview .top .btn { width: 120px; height: 46px; flex: none; }
+  .mview .top { display: flex; gap: 8px; align-items: center; } .mview .top .btn { width: 150px; height: 46px; flex: none; flex-direction: row; justify-content: center; align-items: center; gap: 8px; padding: 0 8px; } .mview .top .btn .ico { width: 22px; height: 22px; margin: 0; flex: none; } .mview .top .btn .ico svg { width: 22px; height: 22px; } .mview .top .btn .lbl { margin: 0; white-space: nowrap; }
   .mview .src { color: var(--dim); font-size: 11px; flex: 1; text-align: right; }
   .rstab { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
   .rstab th { color: var(--dim); font-weight: 600; font-size: 10px; letter-spacing: .15em; text-align: right; padding: 1px 6px; }
   .rstab td { text-align: right; padding: 1px 6px; border-top: 1px solid rgba(255,255,255,.05); color: var(--hi); }
   .rstab td:first-child, .rstab th:first-child { text-align: left; } .rstab tr.here td { background: rgba(120,200,255,.08); } .rstab tr.here td:first-child::after { content: ' ●'; color: var(--acc); font-size: 9px; }
+  .rstab { table-layout: fixed; } .rstab th:first-child { width: 28%; } .rstab td.few, .gems .few { color: #6f8790; } .gems { font-size: 13px; color: var(--txt); } .gems b { color: var(--hi); } .gn { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px 8px; font-size: 14px; color: var(--hi); font-variant-numeric: tabular-nums; } .gn i { font-style: normal; color: #9fb6c0; font-size: 12px; margin-right: 6px; }
   .rscols { display: flex; gap: 14px; flex: 1; min-height: 0; } .rscols > div { flex: 1; }
   .locgrid { display: flex; flex-direction: column; gap: 8px; overflow: hidden; } .locgrid h5 { margin: 0; color: var(--dim); font-size: 10px; letter-spacing: .22em; }
   .locgrid .ls { display: flex; flex-wrap: wrap; gap: 5px; } .locgrid .lb { border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; font-size: 13px; color: var(--hi); }
@@ -174,6 +175,15 @@
   #standby .st i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--acc2); margin-right: 8px; animation: blink 1.4s steps(2) infinite; }
   #standby button { margin-top: 18px; background: #0b1c27; color: var(--txt); border: 1px solid var(--line); border-radius: 6px; padding: 10px 18px; font: inherit; letter-spacing: .1em; }
   #setup { flex: none; text-align: center; font-size: 10px; color: var(--dim); letter-spacing: .12em; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; background: #08121a; }
+  #mfdBtn { flex: none; text-align: center; font-size: 13px; letter-spacing: .14em; color: var(--acc); border: 1px solid var(--acc); border-radius: 4px; padding: 13px 8px; background: #08121a; } #mfdBtn.on { background: var(--accA, rgba(53,196,255,.18)); box-shadow: var(--glow); }
+  /* slide-over MFD: the SHIP page on its own (this page with ?mfd=1) in the space Discord uses; the panel makes room */
+  #mfdBox { position: fixed; top: 0; bottom: 0; right: 0; transform: translateX(102%); visibility: hidden; transition: transform .25s ease-out, visibility 0s .25s; z-index: 50; display: flex; flex-direction: column; background: #05090d; border-left: 2px solid var(--acc); box-sizing: border-box; }
+  #mfdBox.show { transform: none; visibility: visible; transition: transform .25s ease-out; }
+  #mfdBox iframe { flex: 1; min-height: 0; border: 0; width: 100%; }
+  #mfdBar { flex: none; height: 78px; box-sizing: border-box; padding: 8px 270px 10px 12px; } /* right end stays free: the Edge Board's own Dock / Leave buttons sit there */
+  #mfdBar div { height: 100%; display: flex; align-items: center; justify-content: center; border: 1px solid var(--acc); border-radius: 6px; color: var(--acc); font-size: 16px; letter-spacing: .16em; background: #08121a; }
+  body.mfd .btn.row .tag, body.mfd .btn.row .kb { display: none; } body.mfd .btn.row .lbl { white-space: nowrap; font-size: 13px; }   /* low rows: just the name and its switch */
+  body.mfd #head .right, body.mfd #head .sub { display: none; }
   #setup.need { color: var(--warn); border-color: #6b5a1a; }
   #rail { position: relative; padding-bottom: 8px; min-height: 0; overflow: hidden; }
   /* the tabs scroll (finger drag or mouse wheel) when there are more than fit; SET UP KEYS stays at the bottom */
@@ -206,7 +216,7 @@
   .srow .mvb, .ctr h5 .mvb { border: 1px solid var(--acc); color: var(--acc); border-radius: 5px; padding: 7px 12px; font-size: 12px; letter-spacing: .08em; } body.info .mvb { display: none; }
   .ctr h5 .mvb { order: 2; } .ctr h5 span:last-child { margin-left: auto; }
   #sform .pad.abc { grid-template-columns: repeat(6, 1fr); gap: 5px; } #sform .pad.abc div { padding: 9px 0; font-size: 17px; } #sform .colR.wide { width: 420px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chip { border: 1px solid var(--line); border-radius: 5px; padding: 8px 11px; font-size: 13px; color: var(--txt); } .chip.on { border-color: var(--acc); color: var(--acc); box-shadow: inset 0 0 10px var(--accA, rgba(53,196,255,.18)); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chip { border: 1px solid var(--line); border-radius: 5px; padding: 8px 11px; font-size: 13px; color: var(--txt); } .chips.tall { gap: 8px; } .chips.tall .chip { padding: 12px 13px; font-size: 14px; } .chip.big { padding: 13px 24px; font-size: 17px; } .chip.on { border-color: var(--acc); color: var(--acc); box-shadow: inset 0 0 10px var(--accA, rgba(53,196,255,.18)); }
   .bpl { columns: 3; column-gap: 18px; font-size: 13px; overflow: hidden; } .bpl div { padding: 3px 0; border-bottom: 1px solid var(--line); break-inside: avoid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bpl span { color: var(--dim); font-size: 11px; margin-left: 6px; }
   #sform { position: fixed; inset: 0; background: var(--bg); z-index: 60; display: none; padding: 14px 18px; gap: 16px; }
   #sform.show { display: flex; } #sform h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .22em; color: var(--acc); } #sform h5 { margin: 10px 0 5px; font-size: 10px; letter-spacing: .22em; color: var(--dim); }
@@ -273,12 +283,13 @@
 <div id="rail"></div>
 <div id="main">
   <div id="head"><span class="page" id="pageName">—</span><span class="ship" id="shipName"></span><span class="sub" id="subLine"></span>
-    <span class="right"><span id="shard"></span><span id="srv"></span><span id="temps"></span><span id="fps"></span><span id="ping"></span><span><span id="dot"></span><b id="link">OFFLINE</b></span></span></div>
+    <span class="right"><span id="shard"></span><span id="srv"></span><span id="temps"></span><span id="fps"></span><span id="ping"></span><span id="net"></span><span><span id="dot"></span><b id="link">OFFLINE</b></span></span></div>
   <div id="groups"></div>
 </div>
 <div id="side"></div>
 <div class="scan"></div>
 <div id="standby"><div class="clock" id="clk">--:--</div><div class="date" id="dte"></div><div class="st"><i></i><span id="sbMsg">WAITING FOR STAR CITIZEN</span></div></div>
+<div id="mfdBox"><div id="mfdBar"><div id="mfdClose">CLOSE MFD ▸</div></div></div>
 <div id="modal"><div class="box"><h3>SET UP KEYS</h3><div id="modalBody"></div></div></div>
 <div id="toast"></div>
 <div id="sform"></div>
@@ -312,14 +323,16 @@ async function loadLayout() {
 function renderRail() {
   if ($('tabs') && $('tabs')._down) { $('tabs')._redo = renderRail; return; }   // never redraw under a finger: wait for the lift
   const keep = $('tabs') ? $('tabs').scrollTop : 0;
-  $('rail').innerHTML = `<div class="more" id="moreUp">▲</div><div id="tabs">` + LAYOUT.filter(p => !p.hidden).map(p => `<div class="tab${p.id === page ? ' on' : ''}" data-p="${esc(p.id)}">${icon(p.icon)}<span>${esc(p.label)}</span></div>`).join('')
-    + `</div><div class="more" id="moreDn">▼</div><div id="setup">SET UP KEYS</div>`;
+  $('rail').innerHTML = `<div class="more" id="moreUp">▲</div><div id="tabs">` + scTabs(S, LAYOUT, opt('roleTabs')).map(p => `<div class="tab${p.id === page ? ' on' : ''}" data-p="${esc(p.id)}">${icon(p.icon)}<span>${esc(p.label)}</span></div>`).join('')
+    + `</div><div class="more" id="moreDn">▼</div>${opt('mfd') ? `<div id="mfdBtn" class="${mfdOpen ? 'on' : ''}">MFD</div>` : ''}<div id="setup">SET UP KEYS</div>`;
   const tabs = $('tabs'); tabs.scrollTop = keep; dragScroll(tabs, railArrows); railArrows();
   const on = tabs.querySelector('.tab.on'); if (on && (on.offsetTop < tabs.scrollTop || on.offsetTop + on.offsetHeight > tabs.scrollTop + tabs.clientHeight)) on.scrollIntoView({ block: 'nearest' });
   // a tab switches on lift, and only if the finger didn't drag the list
   tabs.querySelectorAll('.tab').forEach(t => t.addEventListener('pointerup', () => { if (tabs._moved) return; page = t.dataset.p; openFolder = null; mineView = null; manualUntil = Date.now() + 45000; renderRail(); renderPage(); }));
   $('setup').addEventListener('pointerdown', openSetup);
+  if ($('mfdBtn')) $('mfdBtn').addEventListener('pointerup', () => showMfd(!mfdOpen)); else if (mfdOpen) showMfd(false);
   const none = allButtons().filter(b => b.a && b.route === 'none').length;
+  $('setup').style.display = opt('setupKeys') ? '' : 'none';   // customizer, Options
   $('setup').classList.toggle('need', none > 0);
   $('setup').textContent = none ? `SET UP KEYS (${none})` : 'KEYS OK';
 }
@@ -361,7 +374,7 @@ function btnHtml(b, key, cls = '', pos = '') {
   const row = b.style === 'row' ? 'row' : '';
   if (b.app) return `<div class="btn app ${row} ${cls}" data-t="${key}" data-app="${esc(b.app)}" data-look="" ${pos}><span class="tag">APP</span><i class="ico">${icon(b.icon || 'chest')}</i><span class="lbl">${esc(b.label)}</span><span class="kb appst"></span></div>`;
   if (!b.a) return `<div class="btn status ${row} ${cls}" data-t="${key}" data-look="" ${pos}><span class="tag" style="color:var(--dim)">STATUS</span><i class="ico">${b.icon ? icon(b.icon) : ''}</i><span class="lbl">${esc(b.label)}</span><i class="sw"></i></div>`;
-  return `<div class="btn ${b.route === 'none' ? 'none' : ''} ${b.lit ? 'tg' : ''} ${row} ${cls}" data-t="${key}" data-look="" ${pos}>${b.route === 'api' ? '<span class="tag">LINK</span>' : ''}${b.hold ? '<span class="tag" style="left:auto;right:5px">HOLD</span>' : ''}${b.confirm ? '<span class="tag" style="left:auto;right:5px">HOLD 0.6s</span>' : ''}<i class="ico">${b.icon ? icon(b.icon) : ''}</i><span class="lbl">${esc(b.label)}</span>${b.kb ? `<span class="kb">${esc(b.kb.toUpperCase())}</span>` : ''}<i class="sw"></i><i class="prog"></i></div>`;
+  return `<div class="btn ${b.route === 'none' ? 'none' : ''} ${b.lit ? 'tg' : ''} ${row} ${cls}" data-t="${key}" data-look="" ${pos}>${b.route === 'api' ? '<span class="tag">LINK</span>' : ''}${b.hold && b.route !== 'none' ? '<span class="tag" style="left:auto;right:5px">HOLD</span>' : ''}${b.confirm ? '<span class="tag" style="left:auto;right:5px">HOLD 0.6s</span>' : ''}<i class="ico">${b.icon ? icon(b.icon) : ''}</i><span class="lbl">${esc(b.label)}</span>${b.kb ? `<span class="kb">${esc(b.kb.toUpperCase())}</span>` : ''}<i class="sw"></i><i class="prog"></i></div>`;
 }
 function tileHtml(t, i) {
   const pos = `style="grid-column:${t.x + 1} / span ${t.w};grid-row:${t.y + 1} / span ${t.h}"`;
@@ -384,7 +397,7 @@ function wireAll(p) {
   $('groups').querySelectorAll('[data-back]').forEach(el => el.addEventListener('pointerdown', e => {
     e.preventDefault(); openFolder = null; renderPage(); }));
   $('groups').querySelectorAll('.subtab').forEach(el => el.addEventListener('pointerdown', e => {
-    e.preventDefault(); shipView = el.dataset.v; openFolder = null; manualUntil = Date.now() + 45000; renderPage(); }));
+    e.preventDefault(); shipView = el.dataset.v; if (MFD_MODE) try { localStorage.setItem('mfd.view', shipView); } catch { } openFolder = null; manualUntil = Date.now() + 45000; renderPage(); }));
 }
 // folder page: every button in the folder, Back tile first
 function renderFolder(p, t, i) {
@@ -396,7 +409,7 @@ function renderFolder(p, t, i) {
     ${(t.items || []).map((b, j) => btnHtml(b, i + ':' + j)).join('')}</div>`);
   wireAll(p); updateLit();
 }
-function curPage() { return LAYOUT.find(x => x.id === page && !x.hidden) || LAYOUT.find(x => !x.hidden); }
+function curPage() { return MFD_MODE ? LAYOUT.find(x => x.kind === 'ship') : LAYOUT.find(x => x.id === page && !x.hidden) || LAYOUT.find(x => !x.hidden); }
 function renderPage() {
   const p = curPage(); if (!p) return;
   page = p.id; $('pageName').textContent = p.label;
@@ -523,7 +536,7 @@ function holoSvg(v) {
 }
 async function send(a, phase, ms) {
   try {
-    const r = await (await fetch('/api/press', { method: 'POST', headers: { 'content-type': 'application/json', 'x-mfd': '1' }, body: JSON.stringify({ a, phase, ms }) })).json();
+    const r = await (await fetch('/api/press', { method: 'POST', headers: { 'content-type': 'application/json', 'x-mfd': '1' }, body: JSON.stringify({ a, phase, ms }), keepalive: phase === 'up' })).json();   // a release still goes out when the page closes
     return r;
   } catch (e) { return { ok: false, message: 'Bridge not running' }; }
 }
@@ -556,7 +569,7 @@ function wire(el, b) {
   el.addEventListener('pointerdown', async e => {
     e.preventDefault(); down = true; el.classList.add('down'); PRESSED.add(cancel);
     try { el.setPointerCapture(e.pointerId); } catch { }   // the lift comes to this button even if the finger rolled off it
-    if (b.route === 'none') { toast('No key for ' + b.label + ' yet: tap SET UP KEYS (game closed)'); return; }
+    if (b.route === 'none') { toast('No key for ' + b.label + (opt('setupKeys') ? ' yet: tap SET UP KEYS (game closed)' : ': give it a key in the game')); return; }
     if (b.hold) { const r = await send(b.a, 'down'); if (!r.ok) flash(el, r); return; }
     if (b.confirm) { el.classList.add('confirming'); timer = setTimeout(async () => { timer = null; el.classList.remove('confirming'); flash(el, await send(b.a, 'tap')); }, 600); }
   });
@@ -667,19 +680,18 @@ function mineWanted(ast) {
   const op = E(ast && ast.operator_mode, 'ACTOR_OPERATOR_MODE_');
   return page === 'mining' || op === 'MINING' || op === 'SCANNING' || !!mineView;
 }
-// where you are: the game's location (deepest match first), else the place you picked
+// where you are: the game's location, else where your last quantum jump ended, else the place you picked
 function minePlace(loc) {
   if (!MINE || !MINE.locations) return null;
-  for (const n of (loc || []).slice().reverse()) { const q = String(n).toLowerCase(), m = MINE.locations.find(l => (l.lc || []).includes(q));
-    if (m) return { p: m, auto: true }; }
-  const id = localStorage.getItem(MINE_KEY); const m = id && MINE.locations.find(l => l.id === id);
-  return m ? { p: m, auto: false } : null;
+  let pick = null; const raw = localStorage.getItem(MINE_KEY); try { pick = raw && raw[0] === '{' ? JSON.parse(raw) : raw ? { id: raw } : null; } catch { }   // older versions kept only the id
+  return scMinePlace(S, MINE.locations, pick);   // flags.js
 }
+const mineLabel = p => p.id === 'HPP_AaronHalo' ? 'Aaron Halo + bases' : p.label;   // the data calls the Halo "Mining bases (50)"
 const oreInfo = n => MINE && MINE.oreMap && MINE.oreMap.get(n) || {};
 const tierCls = t => /^[LERUC]/.test(t || '') ? 't-' + t[0] : 't-C';
 // the card is rebuilt only when what it shows can change (place, pick, data, busy), not on every telemetry message
 function mineCard(loc) {
-  const key = [(loc || []).join('/'), localStorage.getItem(MINE_KEY), MINE && MINE.fetched, !!(MINE && MINE.missing), mineBusy].join('|');
+  const key = [(loc || []).join('/'), scPlaceKey(S), S.dropped, opt('showLocation'), (S.pos && S.pos.here || {}).name, localStorage.getItem(MINE_KEY), MINE && MINE.fetched, !!(MINE && MINE.missing), mineBusy].join('|');
   if (key === mineMemoKey && mineMemo) return mineMemo;
   mineMemoKey = key; return (mineMemo = mineCardHtml(loc));
 }
@@ -688,7 +700,7 @@ function mineCardHtml(loc) {
   if (!MINE || MINE.missing) return `<div class="card mine"><h4>MINING</h4><div class="small">No mining data on this PC yet. It comes from the Star Citizen Wiki (game files, updated each patch).</div>
     <div class="mbtns"><div class="mb" data-mine="update">GET MINING DATA</div></div></div>`;
   const pl = minePlace(loc);
-  const head = `<h4>MINING <span class="pl" data-mine="pick">${pl ? esc(pl.p.label) + (pl.auto ? '' : ' ▾') : 'PICK PLACE ▾'}</span></h4>`;
+  const head = `<h4>MINING <span class="pl" data-mine="pick">${pl ? esc(mineLabel(pl.p)) + ' ▾' : 'PICK PLACE ▾'}</span></h4>`;
   let body = '';
   if (pl) {
     const ship = (pl.p.ship || []).slice(0, 7);
@@ -696,8 +708,8 @@ function mineCardHtml(loc) {
     const sub = (k, t) => pl.p[k] ? `<div class="small" style="margin-top:3px">${t}: ${pl.p[k].map(x => esc(x.ore) + ' ' + (Number(x.pct) || 0) + '%').join(', ')}</div>` : '';
     body += sub('roc', 'ROC 4000') + sub('fps', 'HAND 3000');
     if (!ship.length && !pl.p.roc && !pl.p.fps) body = '<div class="small">No mineables listed here.</div>';
-  } else body = '<div class="small">Tap PICK PLACE to see the ores where you are. Once the game sends your location (5.0), this fills in by itself.</div>';
-  return `<div class="card mine">${head}${body}<div class="mbtns"><div class="mb" data-mine="rs">RS TABLE</div></div></div>`;
+  } else body = S.dropped && opt('showLocation') ? '<div class="small">You came out of quantum on the way. In the Halo or a belt? Tap MY POSITION.</div>' : '<div class="small">This fills in by itself when you arrive somewhere by quantum, or when the game names the place. In a belt you can also type /showlocation in the game chat. Or tap PICK PLACE.</div>';
+  return `<div class="card mine">${head}${body}<div class="mbtns"><div class="mb" data-mine="rs">RS TABLE</div>${opt('showLocation') ? `<div class="mb" data-mine="here" ${S.dropped && !pl ? 'style="background:var(--acc);color:#04121a"' : ''}>MY POSITION</div>` : ''}</div></div>`;
 }
 function mineGo(v) { mineView = v; manualUntil = Date.now() + 120000; renderPage(); renderSide(); }
 function renderMineView() {
@@ -705,41 +717,53 @@ function renderMineView() {
   const pl = minePlace(loc), here = new Set(pl ? ['ship', 'roc', 'fps'].flatMap(k => (pl.p[k] || []).map(x => x.ore)) : []);
   const src = MINE && !MINE.missing ? `Data: game ${esc(MINE.version)} · Star Citizen Wiki · fetched ${String(MINE.fetched || '').slice(0, 10)}` : 'No mining data yet';
   const top = `<div class="top"><div class="btn back" data-mine="back"><i class="ico">${icon('prev')}</i><span class="lbl">Back</span></div>
-    <div class="btn" data-mine="update"><i class="ico">${icon('swap')}</i><span class="lbl">${mineBusy ? 'Updating…' : 'Update data'}</span></div><div class="src">${src}</div></div>`;
+    <div class="btn" data-mine="update"><i class="ico">${icon('swap')}</i><span class="lbl">${mineBusy ? 'Updating…' : 'Update data'}</span></div>${opt('showLocation') ? `<div class="btn" data-mine="here"><i class="ico">${icon('pin')}</i><span class="lbl">My position</span></div>` : ''}<div class="src">${src}</div></div>`;
   let h = '';
   if (mineView === 'rs') {
     $('pageName').textContent = 'MINING › RS TABLE';
-    const N = [1, 2, 3, 4, 5, 6];
-    const rows = list => list.map(o => `<tr class="${here.has(o.name) ? 'here' : ''}"><td class="${tierCls(o.tier)}">${esc(o.name)}</td>${N.map(n => `<td>${(Number(o.sig) || 0) * n}</td>`).join('')}</tr>`).join('');
+    const N = [1, 2, 3, 4, 5, 6], maxOf = o => Number(o.max) || 6, known = MINE && MINE.ores && MINE.ores.some(o => o.max);   // data from before the cluster sizes: up to ×6, like before
+    const cell = (o, n) => n > maxOf(o) ? '<td></td>' : `<td${n < (o.min || 1) ? ' class="few"' : ''}>${(Number(o.sig) || 0) * n}</td>`;
+    const rows = list => list.map(o => `<tr class="${here.has(o.name) ? 'here' : ''}"><td class="${tierCls(o.tier)}">${esc(o.name)}</td>${N.map(n => cell(o, n)).join('')}</tr>`).join('');
     const ship = MINE && MINE.ores ? MINE.ores.filter(o => o.kind === 'ship') : [];
     const half = Math.ceil(ship.length / 2), th = `<tr><th>ORE</th>${N.map(n => `<th>×${n}</th>`).join('')}</tr>`;
     const grp = k => MINE && MINE.ores ? MINE.ores.filter(o => o.kind === k) : [];
     const small = (k, t) => { const g = grp(k); if (!g.length) return ''; const s0 = g[0].sig;
-      return `<tr><td>${t}: ${g.map(o => `<span class="${here.has(o.name) ? 't-L' : ''}">${esc(o.name)}</span>`).join(', ')}</td>${N.map(n => `<td>${s0 * n}</td>`).join('')}</tr>`; };
+      const top = Math.max(...g.map(maxOf)), low = Math.min(...g.map(o => o.min || 1));
+      return `<div class="gems"><b>${t} ×1 = ${s0}</b> · ${g.map(o => `<span class="${here.has(o.name) ? 't-L' : ''}">${esc(o.name)}${known ? ' (up to ' + maxOf(o) + ')' : ''}</span>`).join(', ')}<div class="gn">${Array.from({ length: Math.min(top, 30) }, (_, i) => i + 1).map(n => `<span class="${n < low ? 'few' : ''}"><i>×${n}</i>${s0 * n}</span>`).join('')}</div></div>`; };
     h = `<div class="mview mine">${top}<div class="rscols"><div><table class="rstab">${th}${rows(ship.slice(0, half))}</table></div>
-      <div><table class="rstab">${th}${rows(ship.slice(half))}${small('roc', 'ROC')}${small('fps', 'HAND')}</table></div></div>
-      <div class="small">The scanner shows the signature of one rock times the rocks in the cluster. ● = found where you are${pl ? ' (' + esc(pl.p.label) + ')' : ''}. Ship ores are coloured by rarity.</div></div>`;
+      <div><table class="rstab">${th}${rows(ship.slice(half))}</table></div></div>
+      ${small('roc', 'ROC')}${small('fps', 'HAND')}
+      <div class="small">The scanner shows the signature of one rock times the rocks in the cluster.${known ? ' Each ore stops at its biggest cluster; dim = fewer rocks than it spawns with (some already mined).' : ' Tap Update data to get the biggest cluster of each ore.'} ● = found where you are${pl ? ' (' + esc(mineLabel(pl.p)) + ')' : ''}. Ship ores are coloured by rarity.</div></div>`;
   } else {
     $('pageName').textContent = 'MINING › WHERE ARE YOU?';
-    const cur = pl && !pl.auto ? pl.p.id : localStorage.getItem(MINE_KEY);
+    const cur = pl ? pl.p.id : '', mySys = scSystem(S);
     const places = MINE && MINE.locations ? MINE.locations.filter(l => l.type !== 'cave') : [];
-    const sys = [...new Set(places.map(l => l.system))];
+    const sys = [...new Set(places.map(l => l.system))].sort((a, b) => (b.toLowerCase() === mySys) - (a.toLowerCase() === mySys));   // the system you're in first
     h = `<div class="mview">${top}<div class="locgrid">${sys.map(sy => `<div><h5>${esc(sy.toUpperCase())}</h5><div class="ls">${places.filter(l => l.system === sy)
-      .map(l => `<div class="lb ${l.id === cur ? 'on' : ''}" data-mine="place" data-id="${esc(l.id)}">${esc(l.label)}</div>`).join('')}</div></div>`).join('')}
-      ${pl && pl.auto ? '<div class="small">The game says where you are, so that wins over a picked place.</div>' : ''}</div></div>`;
+      .map(l => `<div class="lb ${l.id === cur ? 'on' : ''}" data-mine="place" data-id="${esc(l.id)}">${esc(mineLabel(l))}</div>`).join('')}</div></div>`).join('')}
+      ${pl && pl.auto ? `<div class="small">Found by itself: ${esc(mineLabel(pl.p))}${pl.why === 'jump' ? ' (you jumped to ' + esc(pl.from) + ')' : pl.why === 'position' ? ' (from /showlocation)' : ''}. A place you pick counts until you go somewhere else.</div>` : ''}</div></div>`;
   }
   setGroups(h); curTiles = [];
 }
 // taps on the mining card / views (the side panel is rebuilt often, so listen on the containers); on lift, like STASH/HAULING:
 // acting on press redrew the page, and the same lift then tapped whatever STASH/HAULING drew under the finger
+// the open RS table / place list follows you too
+let mineAt = '', hereBusy = false;
+async function askHere() {   // the game says where you are: /showlocation in its chat (bridge.js askPosition)
+  if (hereBusy) return; hereBusy = true; toast('Asking the game where you are…', true);
+  const r = await send('panel_showlocation', 'tap'); hereBusy = false; if (!r.ok) return toast(r.message || 'No position came back');
+  setTimeout(() => { const pl = minePlace((S.actor && S.actor.state && S.actor.state.location && S.actor.state.location.hierarchy || []).map(x => x.display_name)); const h = S.pos && S.pos.here, at = h ? (h.km < 20000 ? 'You are at ' : 'Nearest place: ') + h.name + ', ' + fmt(h.km) + ' km' : 'Got your position'; toast(at + (pl ? ' · ores: ' + mineLabel(pl.p) : ' · no mining place here that I know'), true); }, 900);
+}
+function mineFollow() { const k = scPlaceKey(S); if (k === mineAt) return; mineAt = k; if (mineView) renderPage(); }
 function mineTap(e) {
   const el = e.target.closest('[data-mine]'); if (!el) return; e.preventDefault();
   const a = el.dataset.mine;
   if (a === 'update') return updateMine();
   if (a === 'rs') return mineGo('rs');
+  if (a === 'here') return askHere();
   if (a === 'pick') return mineGo('loc');
   if (a === 'back') { mineView = null; manualUntil = Date.now() + 45000; renderPage(); renderSide(); return; }
-  if (a === 'place') { localStorage.setItem(MINE_KEY, el.dataset.id); mineMemo = ''; mineView = null; renderPage(); renderSide(); }
+  if (a === 'place') { localStorage.setItem(MINE_KEY, JSON.stringify({ id: el.dataset.id, at: scPlaceKey(S) })); mineMemo = ''; mineView = null; renderPage(); renderSide(); }
 }
 // side panel: drag to scroll; its buttons act on lift, and not after a drag
 function sideFade() { const s = $('side'); if (!s) return; s.classList.toggle('fadeUp', s.scrollTop > 2); s.classList.toggle('fadeDn', s.scrollTop + s.clientHeight < s.scrollHeight - 2); }
@@ -855,6 +879,16 @@ document.addEventListener('DOMContentLoaded', () => { $('groups') && $('groups')
 var ST = null, stVer = '', stBusy = false, stAt = 0, stashView = localStorage.getItem('mfd.stashView') || 'refinery', stArm = '', SF = null;
 const COMMON_REFINERIES = ['Levski', 'ARC-L1', 'ARC-L2', 'ARC-L4', 'CRU-L1', 'HUR-L1', 'HUR-L2', 'MIC-L1', 'MIC-L2', 'MIC-L5', 'Ruin Station', 'Checkmate', 'Orbituary', 'Starlight Service Station'];
 // other places ore ends up: ships, your hangar, the cities and big stations. Anything else: + TYPE A NAME
+// every place per system, for WHERE IT IS (/api/places). Without it (offline, first time) the short list below is used
+let STOPS = null, stopsAt = 0;
+async function loadStops() { if (STOPS || Date.now() - stopsAt < 15000) return; stopsAt = Date.now(); try { STOPS = (await (await fetch('/api/places', { cache: 'no-store', headers: { 'x-mfd': '1' } })).json()).stops; } catch { } if (STOPS && SF && SF.kind !== 'craft') drawForm(); }
+function placePicker(f, typeChip) {
+  const chip = s => `<div class="chip${s === f.station && !f.typing ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`, not = s => s && !(f.kind === 'move' && s === f.from);
+  const mine = [...new Set([f.typing ? '' : f.station, 'My ship', 'My hangar', ST && ST.here && ST.here.name, ...((ST && ST.stock) || []).map(p => p.station)])].filter(not);
+  const sys = f.sys = STOPS[f.sys] ? f.sys : STOPS[scSystem(S)] ? scSystem(S) : '', s = STOPS[sys], g = s && s.ground[f.body];
+  return `<div class="chips tall">${typeChip}${mine.map(chip).join('')}</div><h5>SYSTEM</h5><div class="chips">${Object.keys(STOPS).map(k => `<div class="chip big${k === sys ? ' on' : ''}" data-fsys="${esc(k)}">${esc(k.toUpperCase())}</div>`).join('')}</div>
+    ${s ? `${g ? `<h5>${esc(f.body.toUpperCase())}</h5><div class="chips tall"><div class="chip" data-fbody="${esc(f.body)}">◀ ALL OF ${esc(sys.toUpperCase())}</div>${g.filter(not).map(chip).join('')}</div>` : `<h5>STATIONS AND CITIES</h5><div class="chips tall">${s.main.filter(not).map(chip).join('')}</div>${Object.keys(s.ground).length ? `<h5>OR ON THE GROUND: TAP A PLANET OR MOON</h5><div class="chips tall">${Object.keys(s.ground).sort().map(b => `<div class="chip${b === f.body ? ' on' : ''}" data-fbody="${esc(b)}">${esc(b)} (${s.ground[b].length})</div>`).join('')}</div>` : ''}`}` : '<div class="small">Tap the system it is in.</div>'}`;
+}
 const OTHER_PLACES = ['My ship', 'My hangar', 'Orison', 'Area18', 'Lorville', 'New Babbage', 'Everus Harbor', 'Baijini Point', 'Port Tressler', 'Seraphim Station', 'Grim HEX'];
 async function loadST() {
   if (stBusy) return; stBusy = true; stAt = Date.now();
@@ -1005,8 +1039,10 @@ function drawForm() {
   const fld = (k, lbl, w) => `<div class="fld${f.field === k ? ' on' : ''}" data-ff="${k}" style="${w ? 'width:' + w + 'px' : ''}"><i>${lbl}</i>${esc(val(k) || '') || '&nbsp;'}</div>`;
   const stations = [...new Set([f.station, ST && ST.here && ST.here.name, ...((ST && ST.stations) || []), ...COMMON_REFINERIES, ...(f.kind === 'order' ? [] : OTHER_PLACES)].filter(s => s && !(f.kind === 'move' && s === f.from)))].slice(0, 45);
   const title = { order: 'NEW REFINERY ORDER', stock: 'ADD ORE TO YOUR STOCK', scan: 'SCANNED INVENTORY: CHECK IT, THEN ADD ALL', move: 'MOVE ORE FROM ' + String(f.from || '').toUpperCase(), edit: 'CHANGE ' + (f.ores[0] && f.ores[0].name || '').toUpperCase() + ' AT ' + f.station.toUpperCase() }[f.kind];
-  const stChips = `<div class="chips"><div class="chip${f.typing ? ' on' : ''}" data-ft="1">⌨ ${f.typing ? esc(f.station || '…') + ' ▏' : 'TYPE A NAME'}</div>${stations.filter(s => !f.typing || s !== f.station).map(s => `<div class="chip${s === f.station && !f.typing ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`).join('')}</div>`;
-  const left = f.kind === 'move' ? `<h3>${esc(title)}</h3><div class="small">1. Tick what you moved (right). 2. Tap where it is now. 3. SAVE.</div><h5>WHERE IT IS NOW</h5>${stChips}`
+  const typeChip = `<div class="chip${f.typing ? ' on' : ''}" data-ft="1">⌨ ${f.typing ? esc(f.station || '…') + ' ▏' : 'TYPE A NAME'}</div>`;
+  if (f.kind !== 'order') loadStops();
+  const stChips = f.kind !== 'order' && STOPS ? placePicker(f, typeChip) : `<div class="chips">${typeChip}${stations.filter(s => !f.typing || s !== f.station).map(s => `<div class="chip${s === f.station && !f.typing ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`).join('')}</div>`;
+  const left = f.kind === 'move' ? `<h3>${esc(title)}</h3><div class="small">1. Tick what you moved (right). 2. Tap the system, then the place it is now. 3. SAVE.</div><h5>WHERE IT IS NOW</h5>${stChips}`
     : f.fixed ? `<h3>${esc(title)}</h3><div class="small">Set SCU to 0, or press DELETE, to remove it. Tap a place to move it there.</div><h5>WHERE IT IS</h5>${stChips}` : `<h3>${esc(title)}</h3>
     ${f.kind === 'scan' ? `<h5>WHAT YOU ARE SCANNING</h5><div class="chips">${[['ore', 'ORES / GEMS'], ['item', 'OTHER ITEMS']].map(([v, l]) => `<div class="chip${f.sub === v ? ' on' : ''}" data-fsub="${v}">${l}${f.boxes && f.boxes[v] ? ' · box saved' : ''}</div>`).join('')}</div>` : ''}
     <h5>${f.kind === 'order' ? 'REFINERY' : 'WHERE IT IS'}</h5>${stChips}
@@ -1223,7 +1259,7 @@ async function stPost(body) {
   stAt = 0; await loadST(); return r;
 }
 async function formTap(e) {
-  const el = e.target.closest('[data-fk],[data-ff],[data-fs],[data-fm],[data-fo],[data-fx],[data-fp],[data-fb],[data-fc],[data-fpk],[data-fdd],[data-flm],[data-fsub],[data-fon],[data-ft],[data-fl]'); if (!el || !SF) return;
+  const el = e.target.closest('[data-fk],[data-ff],[data-fs],[data-fsys],[data-fbody],[data-fm],[data-fo],[data-fx],[data-fp],[data-fb],[data-fc],[data-fpk],[data-fdd],[data-flm],[data-fsub],[data-fon],[data-ft],[data-fl]'); if (!el || !SF) return;
   e.preventDefault(); const f = SF, d = el.dataset;
   if (f.saving) return;   // SAVE / ADD ALL / CRAFT / DELETE is still being sent: a second tap would send it twice
   f.msg = ''; if (d.fb !== 'delete') f.delArm = false;
@@ -1247,6 +1283,8 @@ async function formTap(e) {
   if (d.fk) { const fresh = f.fresh; f.fresh = false; setVal(f.field, v0 => { const v = fresh ? '' : v0; return d.fk === '⌫' ? v.slice(0, -1) : d.fk === '.' ? (v.includes('.') || f.field === 'h' || f.field === 'm' || f.field === 'cost' || f.field[0] === 'q' || f.field[0] === 'k' ? v : (v || '0') + '.') : (v + d.fk).replace(/^0(\d)/, '$1').slice(0, 9); }); }
   else if (d.ff) { f.field = d.ff; f.fresh = true; }
   else if (d.fs !== undefined) { f.station = d.fs; f.typing = false; }
+  else if (d.fsys) { f.sys = d.fsys; f.body = ''; }
+  else if (d.fbody) f.body = f.body === d.fbody ? '' : d.fbody;
   else if (d.ft) { f.typing = !f.typing; if (f.typing) f.station = ''; else f.station = f.station.trim(); }
   else if (d.fl) { const s = f.station; f.station = d.fl === '⌫' ? s.slice(0, -1) : (s + (s && !/[ -]$/.test(s) && !/\d/.test(s.slice(-2)) && /[a-z]/i.test(d.fl) ? d.fl.toLowerCase() : d.fl)).slice(0, 40); }
   else if (d.fon !== undefined) { const o = f.ores[+d.fon]; if (o) { o.on = !o.on; f.field = o.on ? 'scu' + d.fon : null; f.fresh = true; } }
@@ -1301,9 +1339,21 @@ document.addEventListener('DOMContentLoaded', () => { $('groups') && $('groups')
 
 // ---------------- auto page ----------------
 function wantedPage() { return scWantedPage(S, LAYOUT, AUTO); }   // flags.js (shared with the Stream Deck keys)
+// your seat changed: other tabs, or another order. Waits until it has been the same for 0.7 s, so standing up doesn't flicker
+let tabKey = '', tabNext = '', tabSince = 0;
+function followSeat() {
+  if (MFD_MODE || !LAYOUT.length) return;
+  const list = scTabs(S, LAYOUT, opt('roleTabs')), k = list.map(p => p.id).join(); if (!list.length) return;
+  if (k !== tabNext) { tabNext = k; tabSince = Date.now(); }
+  if (k === tabKey || (tabKey && Date.now() - tabSince < 700)) return;
+  const first = !tabKey; tabKey = k;
+  if (!list.some(p => p.id === page)) {   // the page you were on is not among the tabs any more (FLIGHT <-> GUNNER)
+    const w = wantedPage(); page = list.some(p => p.id === w) ? w : list[0].id; openFolder = null; mineView = null; manualUntil = 0; renderPage(); }
+  renderRail(); if (!first && $('tabs') && !$('tabs')._down) $('tabs').scrollTop = 0;
+}
 function autoPage() {
-  if (!opt('autoPages')) return;
-  const w = wantedPage(); if (!w) return;
+  if (MFD_MODE || !opt('autoPages')) return;
+  const w = wantedPage(); if (!w || (w !== page && !tabKey.split(',').includes(w))) return;   // not among the tabs (yet): followSeat gets there first
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('suggest', t.dataset.p === w && w !== page));
   if (w !== page && Date.now() > manualUntil) { page = w; openFolder = null; mineView = null; renderRail(); renderPage(); }
 }
@@ -1334,16 +1384,21 @@ function niceShip(v) {
   if (/^[A-Z0-9]+_[A-Za-z0-9_]+$/.test(n)) n = n.replace(/_\d{6,}$/, '').split('_').slice(1).join(' ');
   return n;
 }
+const seatedNow = a => E(a.locomotion, 'ACTOR_LOCOMOTION_STATE_') === 'SEATED';
 function renderSide() {
   const on = k => SIDE[k] !== false, hd = k => HEADER[k] !== false;
   const v = S.vehicle && S.vehicle.state, act = S.actor || {}, vit = act.vitals || {}, ast = act.state || {}, env = act.environment || {};
   const g = S.game || {}, dbg = g.debug || {};
   let h = '';
+  // the game says what happened; it doesn't say when a teammate revived you, so DOWNED goes away by itself after 5 minutes
+  const life = S.life && Date.now() - S.life.t < (S.life.is === 'DEAD' ? 600e3 : 300e3) ? S.life.is : '', drunk = vit.intoxication_level || 0;
+  if (on('alerts') && (life || drunk)) h += `<div class="card" style="border-color:${life || drunk > 2 ? 'var(--bad)' : 'var(--warn)'}"><h4>ALERT</h4>${life ? `<span class="big" style="color:var(--bad)">${life}</span>` : ''}${drunk ? `<div style="font-size:18px;color:${drunk > 2 ? 'var(--bad)' : 'var(--warn)'}">${['', 'Mildly intoxicated', 'Intoxicated', 'OVERDOSED'][Math.min(3, drunk)]}</div>` : ''}</div>`;
+  const law = ast.location && ast.location.jurisdiction && ast.location.jurisdiction.display_name || '';
   const loc = ast.location && ast.location.hierarchy ? ast.location.hierarchy.map(x => x.display_name).filter(Boolean) : [];
   if (v && v.name) {
     const fl = v.flight || {}, ins = fl.instruments || {}, sh = v.shields || {}, ann = v.annunciators || {}, qt = v.quantum_travel;
     const spd = on('speed') ? `<div class="card"><h4>SPEED</h4><span class="big">${fmt(ins.speed)}</span><span class="unit">m/s</span>
-          <div class="small">HDG ${fmt(ins.heading)}° · ALT ${ins.altitude > 0 && ins.altitude < 1e8 ? fmt(ins.altitude / 1000, 1) + ' km' : '—'}</div></div>` : '';
+          <div class="small">HDG ${fmt(ins.heading)}° · ALT ${ins.altitude > 0 && ins.altitude < 1e8 ? fmt(ins.altitude / 1000, 1) + ' km' : '—'}</div>${ins.altitude > 0 && ins.altitude < 1e8 ? `<div class="small">GROUND ${ins.radar_altitude >= 0 && ins.radar_altitude < 1e6 ? (ins.radar_altitude < 10000 ? fmt(ins.radar_altitude) + ' m' : fmt(ins.radar_altitude / 1000, 1) + ' km') : '—'}${ins.atmospheric_density > 0.001 ? ' · AIR ' + fmt(ins.atmospheric_density, 2) + ' kg/m³' : ''}</div>` : ''}</div>` : '';
     const shc = on('shields') ? (v.shields ? `<div class="card"><h4>SHIELDS <span>${fmt(pct(sh.level))}%</span></h4><div class="shield">${shieldSvg(sh.faces, sh.level)}</div></div>` : `<div class="card"><h4>SHIELDS</h4><div class="small">Not sent by this game version</div></div>`) : '';
     if (spd && shc) h += `<div class="twocol">${spd}${shc}</div>`; else h += spd + shc;
     // COMBAT: shield bars (total + each face the game sends) next to hull and fuel
@@ -1388,15 +1443,17 @@ function renderSide() {
       ${vit.gravity !== undefined ? `<div class="row"><span class="k">GRAVITY</span><span class="v">${fmt(vit.gravity, 2)} g</span></div>` : ''}</div>`;
   }
   if (on('minerals') && mineWanted(ast)) h = mineCard(loc) + h;   // first: on the Mining page / in scan mode it's what you came for
-  if (on('location') && loc.length && !(v && v.name && /combat/i.test(page))) h += `<div class="card"><h4>LOCATION ${ast.location.armistice_zone ? '<span style="color:var(--ok)">ARMISTICE</span>' : ''}</h4><div class="ellip" style="color:var(--hi)">${loc.slice(-2).join(' · ')}</div><div class="small ellip">${loc.slice(0, -2).join(' › ')}</div></div>`;
+  if (on('location') && loc.length && !(v && v.name && /combat/i.test(page))) h += `<div class="card"><h4>LOCATION ${ast.location.armistice_zone ? '<span style="color:var(--ok)">ARMISTICE</span>' : ''}</h4><div class="ellip" style="color:var(--hi)">${esc(loc.slice(-2).join(' · '))}</div><div class="small ellip">${loc.slice(0, -2).join(' › ')}</div>${S.pos && S.pos.here ? `<div class="small ellip">${S.pos.here.km < 20000 ? 'AT' : 'NEAREST'}: ${esc(S.pos.here.name)} · ${fmt(S.pos.here.km)} km</div>` : ''}${law ? `<div class="small ellip">LAW: ${esc(law)}</div>` : ''}</div>`;
   const c = ast.tracked_contract && ast.tracked_contract.details;
   if (c && on('contract')) {
     const obj = (c.current_objective && c.current_objective.text) || '';
+    const left = Number(c.ends_at_unix_ms) > 0 ? Math.floor((Number(c.ends_at_unix_ms) - Date.now()) / 1000) : null;
+    const leftTxt = left === null ? '' : left <= 0 ? 'TIME IS UP' : left >= 3600 ? Math.floor(left / 3600) + ' h ' + String(Math.floor(left % 3600 / 60)).padStart(2, '0') + ' m left' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' left';
     h += `<div class="card" style="border-color:#1f4d63"><h4>CONTRACT <span>${c.objectives_total ? 'STEP ' + fmt(Math.min(c.objectives_completed + 1, c.objectives_total)) + ' / ' + fmt(c.objectives_total) : ''}</span></h4>
       ${obj ? `<div style="color:var(--acc2);font-size:15px;line-height:1.25;max-height:40px;overflow:hidden">▸ ${obj}</div>` : ''}
-      <div class="small ellip" style="margin-top:3px">${c.title || ''}${c.giver_name ? ' · ' + c.giver_name : ''}</div></div>`;
+      <div class="small ellip" style="margin-top:3px">${esc(c.title || '')}${c.giver_name ? ' · ' + esc(c.giver_name) : ''}</div>${leftTxt ? `<div class="row"><span class="k">TIME</span><span class="v" style="color:${left < 600 ? 'var(--bad)' : left < 1800 ? 'var(--warn)' : 'var(--hi)'}">${leftTxt}</span></div>` : ''}</div>`;
   }
-  if (on('crimestat') && ast.crime_stat) h += `<div class="card" style="border-color:var(--bad)"><h4>CRIMESTAT</h4><span class="big" style="color:var(--bad)">${ast.crime_stat}</span></div>`;
+  if (on('crimestat') && ast.crime_stat) h += `<div class="card" style="border-color:var(--bad)"><h4>CRIMESTAT ${law ? `<span>${esc(law)}</span>` : ''}</h4><span class="big" style="color:var(--bad)">${ast.crime_stat}</span></div>`;
   setHtml($('side'), h);
   // header
   const t = THEMES[themeKey] || THEMES.DEFAULT;
@@ -1404,9 +1461,14 @@ function renderSide() {
   $('shipName').innerHTML = v && v.name ? (SVGI[brand] ? `<i class="badge">${art(brand)}</i>` : '') + (t.name ? t.name + ' · ' : '') + niceShip(v) : (ast.player_name || '');
   const op = E(ast.operator_mode, 'ACTOR_OPERATOR_MODE_');
   const seat = /_SCitem_|_\d{6,}$/.test(ast.seat_name || '') ? '' : ast.seat_name;
-  $('subLine').textContent = !hd('sub') ? '' : [v && E(v.master_mode && v.master_mode.mode, 'VEHICLE_MASTER_MODE_'), op && op !== 'INACTIVE' ? op.replace('_', ' ') : '', seat].filter(Boolean).join(' · ');
+  // the seat's own name when it's readable, with your role in front unless the name already says it
+  const role = seatedNow(ast) ? E(ast.crew_role, 'ACTOR_CREW_ROLE_').replace('UNSPECIFIED', '') : '';
+  const seatTxt = !role ? seat : seat && seat.toUpperCase().includes(role) ? seat : [role, seat].filter(Boolean).join(' · ');
+  $('subLine').textContent = !hd('sub') ? '' : [v && E(v.master_mode && v.master_mode.mode, 'VEHICLE_MASTER_MODE_'), op && op !== 'INACTIVE' ? op.replace('_', ' ') : '', seatTxt].filter(Boolean).join(' · ');
   $('fps').innerHTML = hd('fps') && dbg.fps ? `FPS <b>${fmt(dbg.fps)}</b>` : '';
   $('ping').innerHTML = hd('ping') && dbg.network && dbg.network.ping_ms ? `PING <b>${fmt(dbg.network.ping_ms)}</b>` : '';
+  const loss = dbg.network && dbg.network.packet_loss_percent, hitch = dbg.server && dbg.server.hitch_count;
+  $('net').innerHTML = !hd('net') ? '' : [loss >= 0.5 ? `LOSS <b style="color:${loss >= 3 ? 'var(--bad)' : 'var(--warn)'}">${fmt(loss, 1)}%</b>` : '', hitch ? `HITCH <b style="color:var(--warn)">${fmt(hitch)}</b>` : ''].filter(Boolean).join(' &nbsp;');
   const sf = dbg.server && dbg.server.fps;
   $('srv').innerHTML = hd('server') && sf ? `SERVER <b style="color:${sf < 10 ? 'var(--bad)' : sf < 20 ? 'var(--warn)' : 'var(--ok)'}">${fmt(sf)}</b>` : '';
   $('shard').innerHTML = (hd('shard') && (dbg.shard_name || dbg.shard_id)) ? `<b>${dbg.shard_name || dbg.shard_id}</b>` : '';
@@ -1427,24 +1489,46 @@ function applyCustomThemes(over) {
 }
 // panel size parts: tab rail and side panel (on/off, width); shrinks them on small iCUE widget sizes
 var IN_WINDOW = /[?&]win=1\b/.test(location.search);
+// ---- slide-over MFD ----
+var MFD_MODE = /[?&]mfd=1\b/.test(location.search), mfdOpen = false, mfdW = 0, lastW = 0;
+if (MFD_MODE) { document.body.classList.add('mfd'); try { shipView = localStorage.getItem('mfd.view') || 'status'; } catch { shipView = 'status'; } }
+function showMfd(open) {
+  if (MFD_MODE || open === mfdOpen) return;
+  mfdOpen = open; const box = $('mfdBox'); let f = box.querySelector('iframe'); clearTimeout(box._t);
+  if (!open && f) try { const w = f.contentWindow; if (w.lift) w.lift(null, true); if (w.releaseHeld) w.releaseHeld(); } catch { }   // closed with a finger still on a button: let go first
+  if (open) {
+    if (inBoard) parent.postMessage({ type: 'eb-discord-home' }, '*');   // same space: a docked Discord goes back first
+    if (!f) { f = document.createElement('iframe'); f.src = opt('mfdCockpit') ? '/ship-mfd.html' : '/?mfd=1'; box.prepend(f); }
+  } else box._t = setTimeout(() => { const x = box.querySelector('iframe'); if (x) x.remove(); }, 400);   // closed = nothing left running
+  if ($('mfdBtn')) $('mfdBtn').classList.toggle('on', open);
+  applyDisplay(DISPLAY); box.classList.toggle('show', open);
+}
 function applyDisplay(d) {
   DISPLAY = d || {};
   // the panel is designed 720 px tall (the Edge); shorter spaces (small iCUE widget sizes) scale the whole panel down to fit
   const z = Math.min(1, (window.innerHeight || 720) / 720);
   document.documentElement.style.zoom = z === 1 ? '' : String(z);
   document.body.style.height = z === 1 ? '' : (window.innerHeight / z) + 'px';
-  const W = (window.innerWidth || 1600) / z;
+  const full = (window.innerWidth || 1600) / z;
+  if (mfdOpen && full < lastW - 300) { lastW = full; setTimeout(() => showMfd(false), 0); }   // Discord was docked (the panel got narrower): it gets the space
+  lastW = full;
+  // a third of the whole Edge; on a narrower panel it takes the info cards' place, on a very small one everything
+  mfdW = !mfdOpen ? 0 : full >= 2000 ? Math.round(full / 3) : full >= 1100 ? Math.round(full * .42) : full;
+  if (mfdOpen) $('mfdBox').style.width = mfdW + 'px';
+  document.body.style.marginRight = mfdW && full >= 1100 ? mfdW + 'px' : '';
+  const W = full - (full >= 1100 ? mfdW : 0), noSide = mfdW > 0 && full < 2000;
   // the window on a 2nd monitor (?win=1) is information only when you use the Stream Deck for the buttons: no tabs, no
   // button tiles; on button pages the info cards fill the window, STASH / HAULING / forms still show (you tap them on the deck)
   const info = IN_WINDOW && DISPLAY.windowButtons === false;
   document.body.classList.toggle('info', info);
   const btnPage = info && document.body.classList.contains('btnpage');
-  const rail = info || DISPLAY.rail === false ? 0 : Math.min(DISPLAY.railWidth || 112, Math.round(W * .1));
-  const side = info ? (btnPage ? W : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32))) : DISPLAY.sidePanel === false ? 0 : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32));
+  const rail = MFD_MODE || info || DISPLAY.rail === false ? 0 : Math.min(DISPLAY.railWidth || 112, Math.round(W * .1));
+  const side = info ? (btnPage ? W : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32))) : MFD_MODE || noSide || DISPLAY.sidePanel === false ? 0 : Math.min(DISPLAY.sideWidth || 430, Math.round(W * .32));
   document.body.style.gridTemplateColumns = btnPage ? '0px minmax(0, 1fr) 0px' : `${rail}px minmax(0, 1fr) ${side}px`;
   $('rail').style.display = rail ? '' : 'none'; $('side').style.display = side ? '' : 'none';
 }
 window.addEventListener('resize', () => applyDisplay(DISPLAY));
+$('mfdClose').addEventListener('pointerup', () => showMfd(false));
 let themeKey = '';
 function applyTheme() {
   const v = S.vehicle && S.vehicle.state;
@@ -1473,9 +1557,10 @@ setInterval(tick, 1000); tick();
 // ---------------- set up keys ----------------
 async function openSetup() {
   let r; try { r = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{}' })).json(); } catch { return toast('Panel service not answering: try again'); }
+  if (!r.ok) return toast(r.message || 'Could not read your keybinds');
   const plan = r.plan || [];
   $('modalBody').innerHTML = plan.length
-    ? `<p>${plan.length} panel buttons have no keyboard key in Star Citizen. This gives each one a spare key combo (Right Ctrl / Right Alt + numpad or F-keys) that nothing else uses. Your own binds are not touched, and your keybind file is backed up first.<br><b>Star Citizen must be closed.</b></p>
+    ? `<p>${plan.length} panel buttons have no keyboard key in Star Citizen. This gives each one a spare key combo (Right Ctrl / Right Alt + numpad or F-keys) that nothing else uses. Your own binds are not touched, and your keybind file is backed up first.<br><b>Star Citizen must be closed.</b><br>This is your choice: it edits the game's keybind file (actionmaps.xml), and CIG's rules for telemetry apps say not to change game files. You can also bind these yourself in the game, or leave them.</p>
        <div class="list">${plan.map(p => `<div>${p.action} → ${p.kb.toUpperCase()}</div>`).join('')}</div>
        <div class="acts"><button id="mCancel">NOT NOW</button><button class="go" id="mGo">HOLD TO ADD KEYS</button></div>`
     : `<p>Every panel button already has a key or a game link.</p><div class="acts"><button id="mCancel">CLOSE</button></div>`;
@@ -1512,7 +1597,7 @@ function connect() {
     $('standby').classList.toggle('show', !inGame && !S.gameRunning && opt('standbyClock'));
     $('sbMsg').textContent = S.connected ? 'LOADING INTO THE VERSE' : 'WAITING FOR STAR CITIZEN';
     applyTheme();   // every update: it only touches the page when the colours actually change
-    if (inGame) { autoPage(); renderSide(); updateLit(); renderShipLive(); }
+    if (inGame) { followSeat(); mineFollow(); autoPage(); renderSide(); updateLit(); renderShipLive(); }
     else if (S.gameRunning) {
       updateLit();
       setHtml($('side'), (SIDE.minerals !== false && mineWanted({}) ? mineCard([]) : '') + `<div class="card" style="border-color:var(--warn)"><h4>NO LIVE DATA</h4><div class="small" style="font-size:13px;line-height:1.35">Star Citizen is running but its telemetry feed is off, so pages won't switch by themselves and lights won't show ship state. Buttons still work: pick a page on the left.</div></div>`);

@@ -506,6 +506,7 @@ async function act(a, arg) {
     case 'app': return appAct(String(arg && arg.id || ''), String(arg && arg.do || 'toggle'));
     case 'all_home': { DOCKED = false; DOCK_SLOT = null; APP_DOCKED = null; APP_TUCKED = null; log('everything sent home (installer/uninstaller)'); return { ok: true }; }   // before a stop: Discord + app back to the main screen
     case 'apps': return { ok: true, apps: await appInfo() };
+    case 'discord_home': if (DOCKED) log('discord dock', false); DOCKED = false; DOCK_SLOT = null; DOCK_MEMBERS = null; return { ok: true, docked: false };   // only ever sends it back
     case 'discord': DOCKED = !DOCKED; if (!DOCKED) { DOCK_SLOT = null; DOCK_MEMBERS = null; } log('discord dock', DOCKED); return { ok: true, docked: DOCKED };
     case 'launch': { const app = CONF.launchers.find(x => x.name === arg); if (!app) return { ok: false }; run(app.command); return { ok: true }; }
     case 'customize':

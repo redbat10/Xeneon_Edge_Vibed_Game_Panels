@@ -24,6 +24,7 @@ Cloud Imperium Games.
 - [Screenshots](#screenshots)
 - [Download and install](#download-and-install)
 - [Game panels: make your own (or have an AI do it)](#game-panels-make-your-own-or-have-an-ai-do-it)
+- [Privacy and support](#privacy-and-support)
 - [Linux](#linux)
 - [Things you might worry about](#things-you-might-worry-about)
 - [Help wanted: what's left to do](#help-wanted-whats-left-to-do)
@@ -80,7 +81,10 @@ controls), and the board makes room. Tap again and it goes back where it was. Wo
 
 **Star Citizen panel** (SC Edge MFD, shown with test data):
 ![SC Edge MFD](docs/images/sc/sc-ship-status.png)
-**New: HAULING and STASH** (contracts from the game log, refinery orders, ores with quality, blueprints and crafting, screen scans):
+**New: a cockpit-style MFD that slides over any page**, a GUNNER page for turrets, and an RS table for miners:
+![Slide-over MFD](docs/images/sc/sc-mfd-self.png)
+![RS table](docs/images/sc/sc-rs-table.png)
+**HAULING and STASH** (contracts from the game log, refinery orders, ores with quality, blueprints and crafting, screen scans):
 ![Hauling route](docs/images/sc/sc-haul-route.png)
 ![Craft screen](docs/images/sc/sc-craft.png)
 More pages (flight, mining, combat, salvage, on foot, hauling, stash, scans, customizer): [sc-edge-mfd/README.md › Screenshots](sc-edge-mfd/README.md#screenshots)
@@ -135,6 +139,13 @@ want. Each game is a **pack**, a folder with a `game.json`, shared as a `.zip`.
   tap can never type into Discord, a browser or a chat window.
 - Panels can't press the Windows key and can't launch programs.
 - Panels run on their own local port (29452), separate from the board's controls, and can't change settings.
+
+## Privacy and support
+
+**We never collect anything about you.** No accounts, no tracking, no statistics, nothing sent to us or anyone else. What
+the panels read stays on your PC.
+
+**Support:** this is a free hobby project. [Open an issue](../../issues) and we'll get to it when we get around to it.
 
 ## Linux
 
@@ -228,6 +239,8 @@ gets flagged, please open an issue with the detection name.
 - **Optional downloads, only when you say yes:** PresentMon (Intel's GitHub, checked against Intel's checksum and
   signature), LibreHardwareMonitor / HWiNFO (through `winget`, Windows' own package manager), Star Citizen icons and
   ship pictures (Star Citizen Wikis' GitHub, game-icons.net, FleetYards.net).
+- **Star Citizen panel:** game data from the Star Citizen Wiki (mining data when you press Update, the list of places and the
+  parts of a ship model the first time you use those pages; each can be switched off). Nothing about you is in the request.
 - Nothing else: no telemetry, no update checks, no accounts.
 </details>
 

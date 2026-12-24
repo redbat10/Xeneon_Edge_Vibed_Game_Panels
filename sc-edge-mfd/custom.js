@@ -6,13 +6,13 @@ const fs = require('fs'), path = require('path');
 const GRID = { cols: 24, rows: 16 };
 const SPECIAL = ['haul', 'stash'];   // pages the panel draws itself (no buttons)
 const BLOCKED = ['v_self_destruct', 'v_eject', 'v_emergency_exit'];
-const SIDE_CARDS = [['speed', 'Speed and heading'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['shieldBars', 'Shield bars in the SHIP card (COMBAT page)'], ['warnings', 'Warning lights'],
+const SIDE_CARDS = [['alerts', 'Alerts: downed, dead, overdose'], ['speed', 'Speed, heading, height above ground, air density'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['shieldBars', 'Shield bars in the SHIP card (COMBAT page)'], ['warnings', 'Warning lights'],
   ['weapons', 'Weapons (combat page)'], ['quantum', 'Quantum travel'], ['countermeasures', 'Countermeasures'], ['vitals', 'Vitals'],
-  ['environment', 'Environment / air'], ['location', 'Location'], ['minerals', 'Mining: ores where you are + RS table (Mining page, mining/scan mode)'], ['contract', 'Tracked contract'], ['crimestat', 'CrimeStat']];
-const HEADER_ITEMS = [['server', 'Server FPS'], ['shard', 'Shard name'], ['fps', 'Your FPS'], ['ping', 'Ping'], ['temps', 'CPU / GPU temperatures (from the Edge Board)'], ['power', 'Power draw: CPU + GPU together (from the Edge Board)'], ['sub', 'Mode / seat line']];
-const STATES = [['ON_FOOT', 'On foot / EVA'], ['SEATED', 'Seated, no mode'], ['FLIGHT', 'Flight'], ['COMBAT', 'Combat (guns)'], ['MISSILE', 'Missiles'],
+  ['environment', 'Environment / air'], ['location', 'Location'], ['minerals', 'Mining: ores where you are + RS table (Mining page, mining/scan mode)'], ['contract', 'Tracked contract and time left'], ['crimestat', 'CrimeStat']];
+const HEADER_ITEMS = [['server', 'Server FPS'], ['shard', 'Shard name'], ['fps', 'Your FPS'], ['ping', 'Ping'], ['net', 'Lag: packet loss (you) and hitches (server), only when there are any'], ['temps', 'CPU / GPU temperatures (from the Edge Board)'], ['power', 'Power draw: CPU + GPU together (from the Edge Board)'], ['sub', 'Mode / role / seat line']];
+const STATES = [['ON_FOOT', 'On foot / EVA'], ['SEATED', 'Pilot seat, no mode'], ['GUNNER', 'Gunner seat'], ['CREW', 'Other crew seat (engineer, co-pilot...)'], ['FLIGHT', 'Flight'], ['COMBAT', 'Combat (guns)'], ['MISSILE', 'Missiles'],
   ['TURRET', 'Turret'], ['MINING', 'Mining'], ['SALVAGE', 'Salvage'], ['SCANNING', 'Scanning'], ['QUANTUM_NAVIGATION', 'Quantum navigation'], ['REFUEL', 'Refuelling']];
-const DEFAULT_AUTO = { ON_FOOT: 'foot', SEATED: 'flight', FLIGHT: 'flight', COMBAT: 'combat', MISSILE: 'combat', TURRET: 'combat', MINING: 'mining',
+const DEFAULT_AUTO = { ON_FOOT: 'foot', SEATED: 'flight', GUNNER: 'gunner', CREW: 'flight', FLIGHT: 'flight', COMBAT: 'combat', MISSILE: 'combat', TURRET: 'gunner', MINING: 'mining',
   SALVAGE: 'salvage', SCANNING: 'flight', QUANTUM_NAVIGATION: 'flight', REFUEL: 'flight' };
 const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: true, discordHideMembers: false, rail: true, railWidth: 112, sidePanel: true, sideWidth: 430, alwaysShow: false,
   // how the panel is used (each its own choice; the defaults keep the Edge setup as it was):
@@ -20,11 +20,17 @@ const DEFAULT_DISPLAY = { mode: 'window', width: 1600, side: 'left', discord: tr
   // monitor: '' = automatic (first screen that isn't the main one or the Edge) or a screen name like \\.\DISPLAY2
   // onTop: keep the monitor window above other windows; start: 'withGame' | 'shortcut' | 'manual'; streamDeck: Stream Deck keys on/off
   where: 'edge', monitor: '', onTop: true, start: 'withGame', streamDeck: false, windowButtons: true };   // windowButtons: false = the monitor window is information only (buttons on the Stream Deck)
-const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['shipColors', 'Colour the panel to match the ship maker'], ['litAccent', 'Buttons that are on glow in the ship colour (off: green)'],
+const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, mining...)'], ['roleTabs', 'Tabs for where you are go to the top (on foot, pilot seat, gunner seat)'], ['shipColors', 'Colour the panel to match the ship maker'], ['litAccent', 'Buttons that are on glow in the ship colour (off: green)'],
   ['shipPictures', 'Show ship pictures on SHIP > STATUS'], ['cursorSwap', 'Ctrl+Alt+E moves the mouse to/from the Edge'], ['keyLabels', 'Show the key on each button'],
   ['standbyClock', 'Clock screen while waiting for the game'],
   ['gameLog', 'HAULING page: read the game log (contracts, deliveries, sales, refinery done, where you are)'],
   ['gameLogHistory', 'HAULING page: also read your old game logs once, for the logbook history'],
+  ['mfd', 'MFD button: slides a working ship MFD over the Discord space, tap again to close it'],
+  ['mfdCockpit', 'The MFD looks and works like the one in your cockpit (off = the simple SHIP pages)'],
+  ['showLocation', 'Use /showlocation: type it in the game chat and the RS table picks the belt from your position (only a short location line is used, never what another program copied)'],
+  ['placeList', 'STASH: pick a place from a list of the whole system (downloaded once from the Star Citizen Wiki)'],
+  ['shipParts', 'MFD: list the parts your ship is sold with (looked up once per ship in the Star Citizen Wiki)'],
+  ['setupKeys', 'Offer SET UP KEYS (adds spare keys to your game keybind file; most buttons no longer need it since 5.0)'],
   ['cursorFix', 'After an action sent straight to the game, tap Escape (emotes) or F (everything else) to clear the Windows cursor 5.0 shows over the game'],
   ['sendToGame', 'Send actions straight to the game when it offers them (switch off to always use your keybinds; 5.0 shows the Windows cursor after a straight-to-game action)']];
 const BTN_KEYS = ['a', 'a2', 'app', 'appLabel', 'appIcon', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
@@ -68,7 +74,7 @@ function shipViews(p) {
 }
 function titleCase(t) { return String(t).toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()); }
 function defaults(PAGES) {
-  return { version: 1, pages: defaultPages(PAGES), auto: { ...DEFAULT_AUTO }, side: Object.fromEntries(SIDE_CARDS.map(([k]) => [k, true])),
+  return { version: 2, pages: defaultPages(PAGES), auto: { ...DEFAULT_AUTO }, side: Object.fromEntries(SIDE_CARDS.map(([k]) => [k, true])),
     header: Object.fromEntries(HEADER_ITEMS.map(([k]) => [k, true])), options: Object.fromEntries(OPTIONS.map(([k]) => [k, true])), themes: {}, display: { ...DEFAULT_DISPLAY } };
 }
 // catalog: what each known action looks like by default (label, icon, lit, on/off...), so the customizer can suggest them
@@ -113,8 +119,12 @@ function cleanTile(t) {
   return null;
 }
 const cleanTiles = a => (Array.isArray(a) ? a : []).slice(0, 120).map(cleanTile).filter(Boolean);
+// Pages saved exactly as an older version's defaults (never edited) get the new defaults, new buttons included. Edited pages stay as they are.
+const OLD_DEFAULTS = { flight: ['e0bbbaa82f51'], mining: ['9bc6845103e4'], 'ship.config': ['c9745029488f'] };
+const mark = tiles => require('crypto').createHash('sha1').update(JSON.stringify(tiles)).digest('hex').slice(0, 12);
+const freshen = (key, tiles, now) => (Object.hasOwn(OLD_DEFAULTS, key) ? OLD_DEFAULTS[key] : []).includes(mark(tiles)) && now ? cleanTiles(now.tiles) : tiles;
 function sanitize(c, PAGES) {
-  const d = defaults(PAGES), out = { version: 1 };
+  const d = defaults(PAGES), out = { version: 2 };
   c = c && typeof c === 'object' ? c : {};
   let pages = Array.isArray(c.pages) ? c.pages.slice(0, 20).filter(p => p && typeof p === 'object') : d.pages; if (!pages.length) pages = d.pages;   // a broken entry never wipes the layout
   const ids = new Set();
@@ -124,7 +134,8 @@ function sanitize(c, PAGES) {
     if (p.kind === 'ship') { o.kind = 'ship'; const v = p.views || {}; o.views = {};
       for (const k of ['config', 'diag', 'power']) o.views[k] = { tiles: v[k] ? cleanTiles(v[k].tiles) : (d.pages.find(x => x.kind === 'ship') || { views: { [k]: { tiles: [] } } }).views[k].tiles }; }
     else if (SPECIAL.includes(p.kind)) o.kind = p.kind;
-    else { o.kind = 'grid'; o.tiles = cleanTiles(p.tiles); }
+    else { o.kind = 'grid'; o.tiles = freshen(id, cleanTiles(p.tiles), d.pages.find(x => x.id === id)); }
+    if (o.kind === 'ship') { const n = d.pages.find(x => x.kind === 'ship'); o.views.config.tiles = freshen('ship.config', o.views.config.tiles, n && n.views.config); }
     return o;
   });
   // pages added in a newer version appear in an older saved layout too (just before SHIP); hiding one is remembered
@@ -132,8 +143,12 @@ function sanitize(c, PAGES) {
     let id = dp.id; while (ids.has(id)) id += '_'; ids.add(id);
     const at = out.pages.findIndex(p => p.kind === 'ship'); out.pages.splice(at < 0 ? out.pages.length : at, 0, { ...dp, id });
   }
+  // layouts saved before the GUNNER page existed get it once (after COMBAT); deleting it later is remembered by the version
+  const older = Array.isArray(c.pages) && !(c.version >= 2), gp = d.pages.find(p => p.id === 'gunner');
+  if (older && gp && !ids.has('gunner')) { ids.add('gunner'); const at = out.pages.findIndex(p => p.id === 'combat'); out.pages.splice(at < 0 ? out.pages.length : at + 1, 0, { ...gp, tiles: cleanTiles(gp.tiles) }); }
+  if (older && c.auto) c = { ...c, auto: { ...c.auto, ...(c.auto.GUNNER === 'combat' && { GUNNER: 'gunner' }), ...(c.auto.TURRET === 'combat' && { TURRET: 'gunner' }) } };
   if (!out.pages.some(p => !p.hidden)) out.pages[0].hidden = false;
-  out.auto = {}; for (const [k] of STATES) { const v = c.auto && c.auto[k]; out.auto[k] = v === '' ? '' : (name(v) && out.pages.some(p => p.id === v) ? v : (out.pages.some(p => p.id === DEFAULT_AUTO[k]) ? DEFAULT_AUTO[k] : '')); }
+  out.auto = {}; for (const [k] of STATES) { const v = c.auto && c.auto[k]; out.auto[k] = v === '' ? '' : (name(v) && out.pages.some(p => p.id === v) ? v : (out.pages.some(p => p.id === DEFAULT_AUTO[k]) ? DEFAULT_AUTO[k] : DEFAULT_AUTO[k] === 'gunner' && out.pages.some(p => p.id === 'combat') ? 'combat' : '')); }
   out.side = {}; for (const [k] of SIDE_CARDS) out.side[k] = !(c.side && c.side[k] === false);
   out.header = {}; for (const [k] of HEADER_ITEMS) out.header[k] = !(c.header && c.header[k] === false);
   out.options = {}; for (const [k] of OPTIONS) out.options[k] = !(c.options && c.options[k] === false);
@@ -167,10 +182,15 @@ function reset(dir) {   // back up, then remove: the defaults take over
   fs.copyFileSync(file(dir), path.join(bdir, 'custom-' + new Date().toISOString().replace(/[:.]/g, '-') + '-before-reset.json'));
   fs.unlinkSync(file(dir));
 }
+// actions on the slide-over cockpit MFD (ship-mfd.html) that need a key: the game doesn't offer these to apps
+const MFD_KEYS = [...['self_status', 'target_status', 'scanning', 'configuration', 'comms', 'ifcs', 'diagnostics', 'resource_network'].map(v => 'v_mfd_select_view_' + v + '_short'),
+  ...['up', 'down', 'left', 'right'].map(d => 'v_mfd_movement_' + d + '_short'), ...['forward', 'back', 'left', 'right'].map(d => 'v_shield_raise_level_' + d), 'v_shield_reset_level'];
 // every action the panel can press (for Set up keys)
 function actionsUsed(c) {
   const out = new Set(), add = t => { if (t.a) out.add(t.a); if (t.a2) out.add(t.a2); (t.items || []).forEach(add); };   // a2: a toggle's 'off' action needs a key too
   for (const p of c.pages) { if (p.kind === 'ship') Object.values(p.views).forEach(v => v.tiles.forEach(add)); else (p.tiles || []).forEach(add); }
+  if (!c.options || (c.options.mfd !== false && c.options.mfdCockpit !== false)) MFD_KEYS.forEach(a => out.add(a));
+  out.delete('panel_showlocation');   // the panel's own, not a game action
   return [...out].filter(a => !BLOCKED.includes(a));
 }
 module.exports = { GRID, BLOCKED, SIDE_CARDS, HEADER_ITEMS, OPTIONS, STATES, DEFAULT_AUTO, DEFAULT_DISPLAY, defaults, catalog, sanitize, load, save, reset, actionsUsed };

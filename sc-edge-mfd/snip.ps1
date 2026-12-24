@@ -16,6 +16,7 @@ public static class SnipWin {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr v);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 }
 '@
@@ -66,7 +67,9 @@ try {
     $form.Add_KeyDown({ param($s, $e)
       if ($e.KeyCode -eq 'Escape') { $form.Close() }
       elseif ($e.KeyCode -eq 'Return' -and $lastBox) { $state.result = $lastBox; $form.Close() } })
-    $form.Add_Shown({ [SnipWin]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [SnipWin]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)   # a tap of Alt lets this window take the keyboard
+    # a tap of Alt lets this window take the keyboard; not while you hold Shift, Ctrl, Alt or Windows (it would make a shortcut)
+    $form.Add_Shown({ $modDown = @(0x10, 0x11, 0x12, 0x5B, 0x5C) | Where-Object { [SnipWin]::GetAsyncKeyState($_) -band 0x8000 }
+      if (-not $modDown) { [SnipWin]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [SnipWin]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero) }
       [void][SnipWin]::SetForegroundWindow($form.Handle); $form.Activate() })
     # never left on screen: closes itself after 2 minutes
     $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 120000; $timer.Add_Tick({ $form.Close() }); $timer.Start()

@@ -49,6 +49,8 @@ function* centralEntries(fd, cdOff, cdSize) {
   }
 }
 
+// nothing the panel needs is near this big: a damaged or swapped archive can't fill the memory
+const MAX = 128e6, CAP = { maxOutputLength: MAX };
 function extract(p4kPath, wanted) {
   const fd = fs.openSync(p4kPath, 'r');
   try {
@@ -60,10 +62,11 @@ function extract(p4kPath, wanted) {
       const lh = readAt(fd, e.lho, 30);
       if (lh.readUInt32LE(0) !== 0x04034b50) throw new Error('bad local header');
       const dataOff = e.lho + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28);
+      if (e.csize > MAX || e.usize > MAX) throw new Error('unexpectedly large file in the game archive');
       const raw = readAt(fd, dataOff, e.csize);
       if (e.method === 0) return raw;
-      if (e.method === 100) return zlib.zstdDecompressSync(raw);
-      if (e.method === 8) return zlib.inflateRawSync(raw);
+      if (e.method === 100) return zlib.zstdDecompressSync(raw, CAP);
+      if (e.method === 8) return zlib.inflateRawSync(raw, CAP);
       throw new Error('unsupported method ' + e.method + ' (maybe encrypted)');
     }
     return null;
@@ -77,12 +80,12 @@ function extractMatching(p4kPath, re, max = 500) {
   try {
     const { cdOff, cdSize } = findCentralDir(fd, fs.fstatSync(fd).size);
     for (const e of centralEntries(fd, cdOff, cdSize)) {
-      if (!re.test(e.name)) continue;
+      if (!re.test(e.name) || e.csize > MAX || e.usize > MAX) continue;
       if (Object.keys(out).length >= max) break;
       const lh = readAt(fd, e.lho, 30);
       if (lh.readUInt32LE(0) !== 0x04034b50) continue;
       const raw = readAt(fd, e.lho + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28), e.csize);
-      try { out[e.name] = e.method === 0 ? raw : e.method === 100 ? zlib.zstdDecompressSync(raw) : e.method === 8 ? zlib.inflateRawSync(raw) : null; } catch { }
+      try { out[e.name] = e.method === 0 ? raw : e.method === 100 ? zlib.zstdDecompressSync(raw, CAP) : e.method === 8 ? zlib.inflateRawSync(raw, CAP) : null; } catch { }
     }
     return out;
   } finally { fs.closeSync(fd); }

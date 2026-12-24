@@ -38,11 +38,13 @@ function build(resources, locations, version) {
     const groups = {};
     for (const g of prov.Groups || []) {
       const kind = GROUPS[g.GroupName]; if (!kind) continue;
-      const deps = (g.Deposits || []).map(d => ({ r: R.get(d.ResourceUUID), p: d.RelativeProbability || 0 })).filter(d => d.r && d.r.Kind === 'mineable');
+      const deps = (g.Deposits || []).map(d => ({ r: R.get(d.ResourceUUID), p: d.RelativeProbability || 0, c: d.Clustering })).filter(d => d.r && d.r.Kind === 'mineable');
       const sum = deps.reduce((a, d) => a + d.p, 0) || 1;
       const list = groups[kind] = groups[kind] || [];
       for (const d of deps) {
-        const o = rock(d.r, kind), have = list.find(x => x.ore === o.name);
+        const o = rock(d.r, kind), c = d.c || {}, n = v => Math.max(1, Math.min(30, Math.round(Number(v)) || 1)), big = n(c.MaxSize), few = c.ProbabilityOfClustering >= 1 ? n(c.MinSize) : 1;   // rocks per cluster, over every place it spawns
+        o.max = Math.max(o.max || 1, big); o.min = Math.min(o.min || few, few);
+        const have = list.find(x => x.ore === o.name);
         if (have) have.pct += 100 * d.p / sum; else list.push({ ore: o.name, pct: 100 * d.p / sum });
       }
     }
@@ -169,11 +171,7 @@ function load() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8').replace(
 // download (only when the user presses Update), process, save; the old copy stays if anything fails, and when only a side
 // file (recipes, item stats, cargo names) fails, that part is carried over from the old copy and named in "skipped"
 async function update() {
-  const get = async (url, json = true) => {
-    const r = await fetch(url, { headers: { 'User-Agent': 'sc-edge-mfd', Accept: json ? 'application/json' : '*/*' }, signal: AbortSignal.timeout(180000) });
-    if (!r.ok) throw new Error(url.split('/').slice(-1)[0] + ': HTTP ' + r.status);
-    return r.json();
-  };
+  const get = url => require('./net').getJson(url, { max: 80e6, ms: 180000 });
   const old = load() || {}, skipped = [];
   let version = 'unknown';
   try { const c = await get(`https://api.github.com/repos/${REPO}/commits?per_page=1`); version = String(c[0].commit.message).split('\n')[0].slice(0, 60); } catch { }

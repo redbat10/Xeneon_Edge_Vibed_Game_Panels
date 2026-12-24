@@ -3,6 +3,7 @@
 // So the deck can do everything the panel's touch screen can, and the window on a 2nd monitor can be information only.
 (function () {
   'use strict';
+  if (/[?&]mfd=1\b/.test(location.search)) return;   // the slide-over MFD: the main panel speaks for the deck
   const FORM_SEL = '[data-fb],[data-ff],[data-fk],[data-fsub],[data-fs],[data-fm],[data-fo],[data-fp],[data-fx],[data-fc],[data-fpk],[data-fdd],[data-flm]';
   const PAGE_SEL = '.subtab,[data-sv],[data-sf]:not([data-sf="moveOne"]),[data-so],[data-hv],[data-tick],[data-lp],[data-mine]';
   // group names on the deck, in the order the deck shows them (the most used first)
@@ -33,7 +34,7 @@
       .filter(k => k.label !== '?' || k.g === 'Keypad');
     keys.sort((a, b) => order(a.g) - order(b.g) || a.i - b.i);
     const title = formOpen ? (short(form.querySelector('h3')) || 'FORM') : '';
-    const pages = (typeof LAYOUT !== 'undefined' ? LAYOUT : []).filter(p => !p.hidden).map(p => ({ id: p.id, label: p.label, icon: p.icon || '' }));
+    const pages = (typeof LAYOUT !== 'undefined' ? scTabs(S, LAYOUT, false) : []).map(p => ({ id: p.id, label: p.label, icon: p.icon || '' }));
     return { list, surface: { id: ID, win: WIN, mode: formOpen ? 'form' : 'page', title, page: typeof page !== 'undefined' ? page : '', auto: typeof manualUntil !== 'undefined' ? Date.now() > manualUntil : true, pages, keys } };
   }
   async function tick() {

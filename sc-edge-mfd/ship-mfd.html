@@ -1,0 +1,309 @@
+<!doctype html>
+<!-- The slide-over ship MFD: looks and works like the one in the cockpit. Names come from the game's own text (ui_mfd_config_*, ui_MFD_View_*).
+     Only shows what the game really sends. Things it doesn't send (pips, target data, part health...) are said to be missing, never guessed.
+     GPL-3.0-or-later, see LICENSE. -->
+<html lang="en"><head><meta charset="utf-8"><title>Ship MFD</title>
+<style>
+  :root { --acc: #5ab4ff; --glow: 90,180,255; --txt: #e6f2f5; --ok: #45e070; --warn: #f0d020; --bad: #ff4a4a; }
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05090d; color: var(--txt); font: italic 600 19px 'Bahnschrift Condensed', 'Bahnschrift', 'Arial Narrow', sans-serif; font-stretch: condensed; text-transform: uppercase; letter-spacing: .03em; touch-action: none; }
+  #mfd { height: 100%; display: flex; flex-direction: column; background: radial-gradient(ellipse at 50% 40%, #10262b, #07161b 75%); border: 2px solid rgba(var(--glow), .45); border-radius: 12px; overflow: hidden; }
+  #ann { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; padding: 10px 7% 8px; }
+  #ann div { height: 54px; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 700; background: #0a1734; border: 2px solid #1b2c66; color: #4a83f0; }
+  #ann .off { background: #07090c; border-color: #15191c; color: #4a5052; }
+  #ann .minor { background: #d8b800; border-color: #ffe640; color: #1a1800; box-shadow: 0 0 16px rgba(232,216,0,.5); }
+  #ann .major { background: #c02020; border-color: #ff6a6a; color: #fff; box-shadow: 0 0 16px rgba(255,60,60,.6); }
+  #ann .flash { animation: fl .7s steps(2, jump-none) infinite; } @keyframes fl { to { filter: brightness(.45); } }
+  #view { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
+  .fill { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .b { display: flex; align-items: center; justify-content: center; text-align: center; border: 1px solid rgba(var(--glow), .7); border-radius: 5px; background: rgba(var(--glow), .16); color: #fff; min-height: 50px; padding: 4px 8px; line-height: 1.05; }
+  .b.on { background: rgba(var(--glow), .6); box-shadow: 0 0 12px rgba(var(--glow), .5); } .b.nokey { opacity: .38; border-style: dashed; }
+  .b.nokey::after { content: 'NO KEY'; font-size: 11px; margin-left: 7px; color: #aab; }
+  .b.down, .row.down, .sym.down { filter: brightness(1.8); } .b.arm { background: linear-gradient(90deg, var(--bad) 50%, rgba(255,74,74,.2) 50%); background-size: 200% 100%; background-position: 100% 0; animation: arm .6s linear forwards; } @keyframes arm { to { background-position: 0 0; } }
+  /* configuration */
+  #subs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin: 0 8px; }
+  #subs div { height: 44px; display: flex; align-items: center; justify-content: center; color: #dcecf8; background: linear-gradient(#2c4d68, #1b3448); border-top: 2px solid #4b7594; }
+  #subs .on { color: #fff; background: linear-gradient(#6fa8d6, #3f78ae); border-top-color: #c5e6fb; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; margin: 4px 12px 4px 18px; padding-right: 14px; scrollbar-width: none; }
+  .list::-webkit-scrollbar { display: none; }
+  #sb { position: absolute; right: 8px; width: 7px; background: #a8d4f5; border-radius: 3px; box-shadow: 0 0 8px rgba(168,212,245,.6); }
+  .row { min-height: 56px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #1d4e80; }
+  .row::before { content: ''; border-left: 9px solid #7db4e6; border-block: 6px solid transparent; flex: none; }
+  .row .n { flex: 1; min-width: 0; } .row .s { font-size: 15px; color: #b4c8d0; letter-spacing: .02em; }
+  .tg { width: 62px; height: 31px; border-radius: 16px; background: #0a141c; border: 2px solid #2b4a58; position: relative; flex: none; }
+  .tg::after { content: ''; position: absolute; left: 5px; top: 5px; width: 17px; height: 17px; border-radius: 50%; background: #8cc4e0; }
+  .tg.on { background: #a9bcf0; border-color: #dce6ff; box-shadow: 0 0 14px rgba(185,202,255,.65); } .tg.on::after { left: 32px; top: 2px; width: 23px; height: 23px; background: #fff; }
+  .tg.unk { border-style: dashed; } .tg.unk::after { content: '?'; left: 0; right: 0; top: 2px; width: auto; height: auto; background: none; color: #8fa6b0; text-align: center; font-size: 18px; }
+  .row.ro .tg { opacity: .55; }
+  /* shields and self status */
+  .stage { position: absolute; inset: 0; } .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ship { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; }
+  .ship img { transform: rotate(90deg); filter: grayscale(1) brightness(1.9) contrast(.85) drop-shadow(0 0 7px rgba(200,240,240,.7)); }
+  .ship svg { transform: rotate(90deg); color: #e4e2dc; filter: drop-shadow(0 0 7px rgba(200,240,240,.6)); }
+  .p { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; }
+  .val { font-size: 25px; color: #8fe8f5; text-shadow: 0 0 8px rgba(69,213,238,.5); }
+  .sym { width: 62px; height: 50px; border: 1px solid rgba(var(--glow), .7); border-radius: 5px; background: rgba(var(--glow), .16); font-size: 40px; font-style: normal; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .sym.nokey { opacity: .3; }
+  .corner { position: absolute; top: 8px; font-size: 18px; line-height: 1.25; } .corner i { display: block; border-bottom: 1px solid #64777a; color: #bccdd2; font-size: 16px; }
+  .big { font-size: 38px; line-height: 1; } .dim { color: #8fa6b0; } .note { font-size: 17px; color: #b4c8d0; letter-spacing: .02em; text-transform: none; font-style: normal; font-weight: 400; line-height: 1.3; }
+  .grid { display: grid; gap: 8px; padding: 6px 14px; } .center { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 0 20px; }
+  .dot { width: 15px; height: 15px; border-radius: 3px; border: 2px solid #7d9aa8; flex: none; } .dot.g { background: var(--ok); border-color: #b0ffc8; } .dot.y { background: var(--warn); border-color: #fff0a0; } .dot.w { background: #e8faff; border-color: #fff; }
+  .bar { height: 11px; background: #0a141c; border: 1px solid #2b4a58; } .bar i { display: block; height: 100%; background: var(--acc); }
+  .k { font-size: 17px; color: #bccdd2; }
+  .dot.r { background: var(--bad); border-color: #ffb0b0; } .st { width: 84px; } .sw0 { width: 62px; flex: none; }
+  .row.grp { background: rgba(var(--glow), .07); } .row.grp::before { border: 0; border-top: 9px solid #7db4e6; border-inline: 6px solid transparent; } .row.sub { min-height: 44px; padding-left: 44px; } .row.sub::before { display: none; }
+  .cnt { border: 2px solid; border-radius: 4px; text-align: center; font-size: 26px; padding: 6px 4px; } .al { border: 1px solid #2b4a58; border-radius: 4px; text-align: center; font-size: 16px; padding: 6px 2px; color: #b4c8d0; white-space: nowrap; overflow: hidden; }
+  .al.good { color: #dff5e6; border-color: #2f8a4c; } .al.minor { background: #d8b800; color: #1a1800; border-color: #ffe640; } .al.major { background: #c02020; color: #fff; border-color: #ff6a6a; }
+  .pc { display: flex; flex-direction: column; gap: 5px; min-height: 0; } .pc .b { min-height: 42px; } .pc .grow { flex: 1; min-height: 46px; } .ph { text-align: center; font-size: 20px; white-space: nowrap; } .ph .dot { display: inline-block; vertical-align: -1px; margin-right: 6px; }
+  .pad { flex: 1; min-height: 0; display: grid; grid-template: 'u u' 1fr 'l r' 1fr 'd d' 1fr / 1fr 1fr; gap: 6px; } .pad .b { min-height: 0; flex-direction: column; gap: 2px; } .pd-up { grid-area: u; } .pd-left { grid-area: l; } .pd-right { grid-area: r; } .pd-down { grid-area: d; }
+  /* cockpit strip and footer */
+  #cock { flex: none; display: flex; gap: 6px; padding: 5px 8px; align-items: stretch; } #cock .b { min-height: 44px; font-size: 16px; } #cock [data-sync] { width: 122px; } #cock .ar { width: 56px; font-style: normal; }
+  #foot { flex: none; display: grid; grid-template-columns: 14% 1fr 14%; height: 54px; }
+  #foot div { display: flex; align-items: center; justify-content: center; } #foot .a { background: #0d1c24; border: 1px solid #6f8c9a; font-size: 36px; font-style: normal; line-height: 1; } #foot .t { background: #7f8989; border: 1px solid #c4cac9; color: #fff; font-size: 24px; text-shadow: 0 1px 3px #000; }
+  #toast { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); background: #2a0d0d; border: 1px solid var(--bad); border-radius: 6px; padding: 9px 16px; max-width: 90%; font-size: 16px; text-transform: none; display: none; z-index: 9; }
+</style></head><body>
+<div id="mfd"><div id="ann"></div><div id="view"></div><div id="cock"></div><div id="foot"><div class="a" data-go="-1">‹</div><div class="t" id="title"></div><div class="a" data-go="1">›</div></div></div>
+<div id="toast"></div>
+<script src="/shared.js"></script><script src="/flags.js"></script>
+<script>
+const $ = i => document.getElementById(i), esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const E = (s, p) => String(s || '').replace(p, '');
+// [id, title, the key that opens the same page in the cockpit]; the game has no key for Shields and Weapon Config
+const VIEWS = [['self', 'Self Status', 'self_status'], ['target', 'Target Status', 'target_status'], ['scan', 'Scanning', 'scanning'], ['config', 'Configuration', 'configuration'], ['comms', 'Communications', 'comms'],
+  ['ifcs', 'IFCS', 'ifcs'], ['diag', 'Diagnostics', 'diagnostics'], ['power', 'Power Management', 'resource_network'], ['shields', 'Shields', ''], ['weapons', 'Weapon Config', '']];
+// [name in the game, live value, action]. live: a scFlags name, or null when the game doesn't send it
+const CFG = {
+  FLIGHT: [['Enable Coupled Mode', 'coupled', 'v_ifcs_vector_decoupling_toggle'], ['Enable Cruise Mode', 'cruise', ''], ['Enable Gravity Compensation', 'gcomp', 'v_ifcs_gravity_compensation_toggle'], ['Enable Auto Slowdown', null, ''],
+    ['Enable G-Safe', 'gsafe', 'v_ifcs_toggle_gforce_safety'], ['Boost Disables G-Safe', 'boostGsafe', ''], ['Enable ESP', 'esp', 'v_ifcs_toggle_esp'], ['Speed Limiter', 'limiter', 'v_ifcs_speed_limiter_toggle'],
+    ['Enable Proximity Assist', 'prox', 'v_ifcs_proximity_assist_toggle'], ['Proximity Assist (Landing Only)', 'landAssist', ''], ['Wind Compensation', 'wind', 'v_ifcs_wind_compensation_toggle'], ['Enable Stability', 'stability', 'v_ifcs_stability_toggle'],
+    ['Spacebrake Enables Boost', 'spacebrake', ''], ['Enable Command Behaviour', 'command', 'v_ifcs_command_toggle'], ['Enable IFCS Core', 'core', 'v_ifcs_core_toggle', 1]],
+  GUNNERY: [['Gimbals Locked', 'gimbalLocked', 'v_weapon_gimbals_state_toggle'], ['Show Precision Lines', 'precLines', 'v_weapon_pip_prec_line_toggle'], ['Show Lag PIPs', 'lagPips', 'v_weapon_pip_toggle_lead_lag'], ['Fade PIPs', 'fadePips', 'v_weapon_pip_fade_toggle'],
+    ['Enable Individual PIPs', 'singlePip', 'v_weapon_pip_combination_type_toggle'], ['Enable Staggered Firing', 'stagger', 'v_weapon_staggered_fire_toggle'], ['Magnify Symbology', 'magnified', 'v_weapon_ui_scale_toggle'], ['Convergence Distance', 'fallbackConv', '']],
+  HUD: [['Enable MFD Casts', null, ''], ['Advanced HUD - SCM', 'hudScm', 'v_flight_advanced_hud_toggle', 0, 'SCM'], ['Advanced HUD - NAV', 'hudNav', 'v_flight_advanced_hud_toggle', 0, 'NAVIGATION'], ['Advanced HUD - Labels', 'hudLabels', ''],
+    ['Enable Course Prediction', 'coursePred', ''], ['Enable Light Amplification', 'nightVis', 'v_light_amplification_toggle'], ['Enable Headlights', 'lights', 'v_lights']],
+};
+let S = {}, INFO = { routes: {}, names: {} }, SHIPS = {}, view = 'self', tab = 'FLIGHT', sync = false, last = {}, infoKey = '';
+try { view = localStorage.getItem('smfd.view') || 'self'; tab = localStorage.getItem('smfd.tab') || 'FLIGHT'; sync = localStorage.getItem('smfd.sync') === '1'; } catch { }
+if (!VIEWS.some(v => v[0] === view)) view = 'self'; if (!CFG[tab]) tab = 'FLIGHT';
+const keep = (k, v) => { try { localStorage.setItem('smfd.' + k, v); } catch { } };
+fetch('/ships/index.json').then(r => r.json()).then(j => { SHIPS = j; render(); }).catch(() => { });
+
+const has = a => INFO.routes[a] !== undefined && INFO.routes[a] !== 'none';
+const veh = () => S.vehicle && S.vehicle.state || {}, ann = k => E((veh().annunciators || {})[k], 'ANNUNCIATOR_STATE_');
+function live() {   // the panel's own light states, plus the few only this page shows
+  const f = scFlags(S), s = (veh().flight || {}).settings || {}, on = x => !!(x && x.active);
+  return { ...f, boostGsafe: !!s.ifcs_g_safe_disabled_by_boost, core: on(s.ifcs_core), command: on(s.ifcs_command_behaviour), hudScm: !!s.advanced_hud_enabled_scm, hudNav: !!s.advanced_hud_enabled_nav };
+}
+// a button. o: hold (key stays down), confirm (keep your finger on it), ms, on (lit)
+function btn(a, label, o = {}) {
+  return `<div class="b ${o.on ? 'on' : ''} ${has(a) ? '' : 'nokey'} ${o.cls || ''}" data-a="${a}" ${o.hold ? 'data-hold="1"' : ''} ${o.confirm ? 'data-confirm="1"' : ''} ${o.ms ? `data-ms="${o.ms}"` : ''}>${label}</div>`;
+}
+const pct = x => x === undefined || x === null ? '—' : Math.round(Math.max(0, Math.min(1, x)) * 100) + '%';
+function faces() { const s = veh().shields; if (!s) return null; const n = s.faces && s.faces.length ? s.faces : null; return [0, 1, 2, 3].map(i => n ? (n.length > i ? n[i] : n.length === 1 ? n[0] : null) : s.level === undefined ? null : s.level); }   // front, back, left, right
+function shipId(v) {
+  let n = String(v.class_name || v.name || '').toLowerCase().replace(/_\d{5,}$/, ''); if (!/^[a-z0-9]+_[a-z0-9_]+$/.test(n)) return '';
+  for (let p = n; p.includes('_'); p = p.slice(0, p.lastIndexOf('_'))) if (SHIPS[p]) return p;
+  return Object.keys(SHIPS).find(k => k.startsWith(n + '_')) || '';
+}
+function shipPic(h) {   // the picture has its nose to the left: turned so the nose points up, like the hologram
+  const id = shipId(veh()), f = id && SHIPS[id] && SHIPS[id].top;
+  const inner = f ? `<img src="/ships/${esc(f)}" alt="" style="max-width:${h}px;max-height:${Math.round(h * 1.15)}px">`
+    : `<svg viewBox="0 0 300 160" width="${h}"><path d="M20 80 L80 62 L150 58 L190 20 L215 20 L205 58 L280 66 L280 94 L205 102 L215 140 L190 140 L150 102 L80 98 Z" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="2.5"/></svg>`;
+  return `<div class="ship" style="width:${h}px;height:${h}px">${inner}</div>`;
+}
+function shieldSvg() {
+  const f = faces(), c = x => x === null || x === undefined ? 'fill="#1a2427" stroke="#3a4a50"' : x > .6 ? `fill="rgba(110,150,160,${.18 + .4 * x})" stroke="#a5c4cc"` : x > .25 ? 'fill="rgba(240,208,32,.4)" stroke="#f0d020"' : x > 0 ? 'fill="rgba(255,74,74,.45)" stroke="#ff4a4a"' : 'fill="none" stroke="#7a2020"';
+  const g = f || [];
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><g stroke-width="1.5" ><path vector-effect="non-scaling-stroke" ${c(g[0])} d="M27 5 L73 5 L67 21 L33 21 Z"/><path vector-effect="non-scaling-stroke" ${c(g[1])} d="M33 82 L67 82 L73 97 L27 97 Z"/>
+    <path vector-effect="non-scaling-stroke" ${c(g[2])} d="M27 24 Q15 51 27 79 L23.5 81 Q10 51 23.5 21 Z"/><path vector-effect="non-scaling-stroke" ${c(g[3])} d="M73 24 Q85 51 73 79 L76.5 81 Q90 51 76.5 21 Z"/></g></svg>`;
+}
+const gun = w => INFO.names[w.name] || (/^[A-Z0-9]+_\w+$/.test(w.name || '') ? w.name.replace(/_\d{5,}$/, '').split('_').slice(1).join(' ') : w.name || 'Gun');
+function cms() { const c = S.weapons && S.weapons.countermeasures || []; const n = t => { const x = c.find(y => String(y.type).endsWith(t)); return x ? x.amount || 0 : null; }; return { decoy: n('DECOY'), noise: n('NOISE') }; }
+
+// the parts this ship is sold with (/api/ship-parts); yours can differ, the game doesn't say
+let PARTS = null, partsOf = '', partsAsk = false, partsAt = 0;
+async function askParts() {
+  const c = String(veh().class_name || ''); if (c !== partsOf) { PARTS = null; partsOf = c; partsAt = 0; }   // another ship: not the last one's parts
+  if (!c || PARTS || partsAsk || Date.now() - partsAt < 60000 || !/^(power|diag)$/.test(view)) return; partsAsk = true; partsAt = Date.now();   // nothing came back: again in a minute
+  let p = null; try { p = (await (await fetch('/api/ship-parts', { cache: 'no-store', headers: { 'x-mfd': '1' } })).json()).parts; } catch { } partsAsk = false;
+  if (p && partsOf === c) { PARTS = p; render(); }
+}
+const has1 = k => PARTS && PARTS[k] && PARTS[k].length, count = k => has1(k) ? PARTS[k].reduce((a, x) => a + x.n, 0) : 0;
+const PAGES = {
+  self() {
+    const v = veh(), w = S.weapons || {}, g = w.weapons || [], c = cms(), f = live(), i = (v.flight || {}).instruments || {};
+    const group = w.preset_name || (g.length && g.every(x => x.contained_in_preset) ? 'Guns (all)' : g.some(x => x.contained_in_preset) ? 'Preset ' + ((w.preset_index || 0) + 1) : '—');
+    const H = Math.min($('view').clientHeight * .5, $('view').clientWidth * .44);
+    const mid = f.modeNav ? `<span class="k">H2</span> ${pct(i.hydrogen_fuel)} &nbsp; <span class="k">QT</span> ${pct(i.quantum_fuel)}` : `<span class="k">Hull</span> ${pct(v.health)}`;
+    return `<div class="stage">${shieldSvg()}${shipPic(Math.round(H))}
+      <div class="corner" style="left:14px"><i>Gimbal</i>${f.gimbalLocked ? 'Pip fxd' : 'Gimbaled'}<br><i style="margin-top:12px">Mode</i>${f.modeNav ? 'Nav' : f.modeScm ? 'SCM' : '—'}</div>
+      <div class="corner" style="right:14px;text-align:right"><i>Group</i>${esc(group)}<br><i style="margin-top:12px">Guns ready</i>${g.length ? g.filter(x => x.ready_to_fire).length + ' / ' + g.length : '—'}</div>
+      <div class="p big" style="left:50%;top:89.5%;font-size:30px">${mid}</div>
+      <div class="corner" style="left:14px;top:auto;bottom:8px"><i>Decoy</i><span class="big">${c.decoy === null ? '—' : c.decoy}</span></div>
+      <div class="corner" style="right:14px;top:auto;bottom:8px;text-align:right"><i>Noise</i><span class="big">${c.noise === null ? '—' : c.noise}</span></div></div>`;
+  },
+  target() {
+    return `<div class="fill"><div class="center"><div class="big">Target controls</div><div class="note">The game doesn't send target data to apps: read it on your cockpit MFD.</div></div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)">${btn('v_target_toggle_lock_index_1', 'Lock 1')}${btn('v_target_toggle_lock_index_2', 'Lock 2')}${btn('v_target_toggle_lock_index_3', 'Lock 3')}${btn('v_target_unlock', 'Unlock')}
+      ${btn('v_target_toggle_pin_index_1', 'Pin 1')}${btn('v_target_remove_all_pins', 'Clear pins')}${btn('v_auto_targeting_toggle_long', 'Auto target')}${btn('v_target_hail', 'Hail')}</div></div>`;
+  },
+  scan() {
+    const on = E((S.actor && S.actor.state || {}).operator_mode, 'ACTOR_OPERATOR_MODE_') === 'SCANNING';
+    return `<div class="fill"><div class="center"><div class="big">${on ? 'Ready to scan' : 'Scan mode off'}</div><div class="note">Scan results show on your cockpit MFD: the game doesn't send them to apps.</div></div>
+      <div class="grid" style="grid-template-columns:repeat(6,1fr)"><style>.w2{grid-column:span 2}.w3{grid-column:span 3}</style>${btn('v_set_scan_mode', 'Scan mode', { on, cls: 'w2' })}${btn('v_invoke_ping', 'Ping', { cls: 'w2' })}${btn('v_scanning_trigger_scan', 'Scan (hold)', { hold: 1, cls: 'w2' })}${btn('v_dec_scan_focus_level', 'Focus −', { cls: 'w3' })}${btn('v_inc_scan_focus_level', 'Focus +', { cls: 'w3' })}</div></div>`;
+  },
+  config() {
+    const f = live(), mode = E(veh().master_mode && veh().master_mode.mode, 'VEHICLE_MASTER_MODE_');
+    const rows = CFG[tab].map(([n, k, a, confirm, only]) => {
+      const act = a && (!only || only === mode) ? a : '', unk = k === null, usable = act && has(act);
+      const why = unk ? "The game doesn't send this one: change it in the cockpit" : a && !act ? 'Switch to ' + (only === 'SCM' ? 'SCM' : 'NAV') + ' to change it' : !a ? 'Live · change it in the cockpit' : !usable ? 'Live · needs a key' : confirm ? 'Keep your finger on it to switch' : '';
+      return `<div class="row ${usable ? '' : 'ro'}" ${usable ? `data-a="${act}"` : ''} ${confirm ? 'data-confirm="1"' : ''}><div class="n">${n}${why ? `<div class="s">${why}</div>` : ''}</div><div class="tg ${unk ? 'unk' : f[k] ? 'on' : ''}"></div></div>`;
+    }).join('');
+    return `<div class="fill"><div id="subs">${Object.keys(CFG).map(t => `<div class="${t === tab ? 'on' : ''}" data-tab="${t}">${t}</div>`).join('')}</div><div class="list" id="list">${rows}</div></div><div id="sb"></div>`;
+  },
+  comms() {
+    const l = S.actor && S.actor.state && S.actor.state.location, h = (l && l.hierarchy || []).map(x => x.display_name).filter(Boolean);
+    return `<div class="fill"><div class="center"><div class="k">You are at</div><div class="big">${esc(h[h.length - 1] || 'Unknown')}</div><div class="note">The game doesn't send the contact list. These buttons work without it.</div></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr">${btn('v_atc_request', 'Request landing / take-off')}${btn('v_atc_loading_area_request', 'Request loading area')}${btn('v_target_hail', 'Hail target')}${btn('v_toggle_docking_request', 'Request docking')}</div></div>`;
+  },
+  ifcs() {
+    const f = live(), i = (veh().flight || {}).instruments || {}, g = i.g_meter || {}, b = i.boost || {};
+    const far = m => m === undefined || m < 0 || m > 1e9 ? '—' : m < 10000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km';
+    const cell = (k, v) => `<div><div class="k">${k}</div><div class="big" style="font-size:32px">${v}</div></div>`;
+    const t = (a, n, on) => btn(a, n, { on });
+    return `<div class="fill"><div class="grid" style="flex:1;grid-template-columns:repeat(3,1fr);align-content:space-evenly;padding-left:26px">${cell('Speed', Math.round(i.speed || 0) + ' m/s')}${cell('G-force', (g.current || 0).toFixed(1) + ' G')}${cell('Heading', Math.round(i.heading || 0) + '°')}
+      ${cell('Altitude', far(i.altitude))}${cell('Ground', far(i.radar_altitude))}${cell('Vertical', Math.round(i.vertical_speed_indicator || 0) + ' m/s')}
+      <div style="grid-column:1/-1;padding-right:14px"><div class="k">Boost ${pct(b.reserves)}${b.critical ? ' · critical' : ''}</div><div class="bar"><i style="width:${pct(b.reserves).replace('—', '0%')}${b.critical ? ';background:var(--bad)' : ''}"></i></div></div></div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr)">${t('v_ifcs_vector_decoupling_toggle', 'Coupled', f.coupled)}${t('v_ifcs_toggle_gforce_safety', 'G-Safe', f.gsafe)}${t('v_ifcs_gravity_compensation_toggle', 'Grav comp', f.gcomp)}${t('v_ifcs_toggle_esp', 'ESP', f.esp)}
+      ${t('v_ifcs_speed_limiter_toggle', 'Limiter', f.limiter)}${btn('v_ifcs_speed_limiter_down', 'Limit −', { hold: 1 })}${btn('v_ifcs_speed_limiter_up', 'Limit +', { hold: 1 })}${t('v_master_mode_cycle', 'SCM / NAV', false)}</div></div>`;
+  },
+  diag() {
+    // the cockpit's list, part by part, with what the game sends: on/off, its warning light, and each gun
+    const p = veh().power || {}, w = S.weapons && S.weapons.weapons || [], sh = veh().shields || {};
+    const lamp = k => { const s = k ? ann(k) : ''; return /MAJOR/.test(s) ? ['r', 'Fault'] : /MINOR/.test(s) ? ['y', 'Warning'] : s === 'NOMINAL' ? ['g', 'OK'] : ['', '—']; };
+    const head = (n, k, on, a, confirm) => { const [c, t] = lamp(k), use = a && has(a);
+      return `<div class="row grp ${use ? '' : 'ro'}" ${use ? `data-a="${a}"` : ''} ${confirm ? 'data-confirm="1"' : ''}><div class="n">${n}${use && confirm ? '<span class="s"> · hold to switch</span>' : on !== undefined && !a ? '<span class="s"> · cockpit only</span>' : ''}</div>${k ? `<span class="dot ${c}"></span><span class="k st">${t}</span>` : ''}${on === undefined ? '<span class="sw0"></span>' : `<div class="tg ${on ? 'on' : ''}"></div>`}</div>`; };
+    const item = (n, v) => `<div class="row sub"><div class="n">${n}</div>${v}<span class="sw0"></span></div>`;
+    // the game leaves out what is off, so missing = off. Not every ship has a gravity generator or separate emitters: those show only while on
+    const opt = (k, n, l) => p[k] === undefined && /gravity|emitters/.test(k) ? '' : head(n, l, !!p[k]);
+    const all = ['pwr', 'wpn', 'thr', 'shld', 'cool', 'qdrv', 'radr', 'prox', 'hit', 'misl'].map(ann), major = all.filter(x => /MAJOR/.test(x)).length, minor = all.filter(x => /MINOR/.test(x)).length;
+    const stock = k => has1(k) ? PARTS[k].map(x => `<div class="row sub"><div class="n">${esc(x.name)}${x.n > 1 ? ' ×' + x.n : ''}</div><span class="k">as sold</span></div>`).join('') : '';
+    const only = (k, n, l) => has1(k) ? head(n, l || '') + stock(k) : '';   // the game says nothing about these: just what the ship has
+    const guns = w.map(x => item(esc(gun(x)), `<span class="dot ${x.ready_to_fire ? 'g' : x.is_powered ? 'y' : ''}"></span><span class="k st">${x.ready_to_fire ? 'Ready' : x.is_powered ? 'Not ready' : 'No power'}</span>`)).join('');
+    const alert = (k, n) => { const s = ann(k), on = /MAJOR|MINOR/.test(s); return `<div class="al ${/MAJOR/.test(s) ? 'major' : on ? 'minor' : ''}">${n}</div>`; };
+    return `<div class="fill"><div class="grid" style="grid-template-columns:1.5fr 1fr 1fr;align-items:center;padding-bottom:2px">${btn('v_mfd_quick_action_repair_all', 'Repair all (hold)', { confirm: 1 })}<div class="cnt" style="border-color:${major ? 'var(--bad)' : '#2b4a58'}">${major} <span class="k">faults</span></div><div class="cnt" style="border-color:${minor ? 'var(--warn)' : '#2b4a58'}">${minor} <span class="k">warnings</span></div></div>
+      <div class="grid" style="grid-template-columns:repeat(4,1fr);padding:4px 14px">${alert('qdrv', 'Q-Drive')}${alert('prox', 'Proximity')}${alert('hit', 'Hit')}${alert('misl', 'Missile')}</div>
+      <div class="list" id="list">${head('Armor', '')}${item('Hull', `<span class="k">✚</span><span class="st">${pct(veh().health)}</span>`)}
+      ${head('Power plant', 'pwr', !!p.powerplants, 'v_power_toggle', 1)}${stock('power')}${head('Coolers', 'cool', !!p.coolers)}${stock('cooler')}${head('Shield generators', 'shld', live().pwrShd, 'v_power_toggle_shields')}${stock('shield')}${!veh().shields ? '' : item('Shield level', `<span class="k">◇</span><span class="st">${pct(sh.level || 0)}</span>`)}${opt('shield_emitters', 'Shield emitters', '')}
+      ${head('Weapons', 'wpn', !!p.weapons, 'v_power_toggle_weapons')}${guns}${only('mining', 'Mining lasers')}${only('salvage', 'Salvage heads')}${only('tractor', 'Tractor beams')}${only('missile', 'Missile racks', 'misl')}${only('emp', 'EMP')}${only('snare', 'Quantum snare')}${only('quantum', 'Quantum drive', 'qdrv')}${only('jump', 'Jump module')}${head('Thrusters', 'thr', !!p.engines, 'v_power_toggle_thrusters')}${opt('sensors', 'Radar', 'radr')}${stock('radar')}${opt('life_support', 'Life support', '')}${stock('life')}${opt('gravity_generators', 'Gravity generator', '')}
+      <div class="note" style="padding:8px 0">"As sold" = what this ship comes with (Star Citizen Wiki). The game doesn't say what you fitted, or the health and wear of single parts.</div></div></div><div id="sb"></div>`;
+  },
+  power() {
+    const f = live(), p = veh().power || {}, A = 'v_engineering_assignment_', big = t => `<span style="font-style:normal;font-size:36px;line-height:1">${t}</span>`;
+    const lamp = k => /MAJOR/.test(ann(k)) ? 'r' : /MINOR/.test(ann(k)) ? 'y' : '', top = (n, on, k) => `<div class="ph"><span class="dot ${on ? lamp(k) || 'g' : ''}"></span>${n}</div>`;
+    const col = (n, k, on, l, a) => `<div class="pc">${top(n, on, l)}${btn(A + k + '_max', 'Max', { ms: 450 })}${btn(A + k + '_increase', big('+'), { cls: 'grow' })}${btn(A + k + '_decrease', big('−'), { cls: 'grow' })}${btn(A + k + '_min', 'Min', { ms: 450 })}${btn(a, on ? 'On' : 'Off', { on })}</div>`;
+    const lit = (n, k) => p[k] === undefined && /gravity|emitters/.test(k) ? '' : `<div class="al ${p[k] ? 'good' : ''}">${n}: ${p[k] ? 'on' : 'off'}</div>`, pad = (d, t, n) => `<div class="b pd-${d} ${has('v_mfd_movement_' + d + '_short') ? '' : 'nokey'}" data-a="v_mfd_movement_${d}_short" data-pw="1"><span style="font-style:normal;font-size:30px;line-height:1">${t}</span><span class="k">${n}</span></div>`, lights = [['Coolers', 'coolers'], ['Life support', 'life_support'], ['Radar', 'sensors'], ['Gravity', 'gravity_generators'], ['Emitters', 'shield_emitters']].map(x => lit(...x)).filter(Boolean);
+    return `<div class="fill"><div class="grid" style="flex:1;min-height:0;grid-template-columns:1fr 1fr 1fr 1.7fr;padding-bottom:4px">${col('Weapons', 'weapons', f.pwrWpn, 'wpn', 'v_power_toggle_weapons')}${col('Thrusters', 'engine', f.pwrEng, 'thr', 'v_power_toggle_thrusters')}${col('Shields', 'shields', f.pwrShd, 'shld', 'v_power_toggle_shields')}
+      <div class="pc">${`<div class="ph">Any column</div>`}<div class="pad">${pad('up', '▲', 'Pip +')}${pad('left', '◀', 'Column')}${pad('right', '▶', 'Column')}${pad('down', '▼', 'Pip −')}</div><div class="note" style="text-align:center;font-size:15px">${PARTS && ['mining', 'salvage', 'tractor', 'emp', 'snare', 'radar', 'life', 'cooler', 'quantum'].some(count) ? 'This ship also has: ' + [['mining', 'mining laser'], ['salvage', 'salvage head'], ['tractor', 'tractor beam'], ['emp', 'EMP'], ['snare', 'quantum snare'], ['radar', 'radar'], ['life', 'life support'], ['cooler', 'cooler'], ['quantum', 'quantum drive']].filter(x => count(x[0])).map(x => x[1] + (count(x[0]) > 1 ? ' ×' + count(x[0]) : '')).join(', ') : 'Moves on the power page in your cockpit, whatever this ship has'}</div></div></div>
+      <div class="grid" style="grid-template-columns:repeat(${lights.length},1fr);padding:2px 14px">${lights.join('')}</div>
+      <div class="grid" style="grid-template-columns:1.3fr repeat(5,1fr);gap:6px;padding-top:4px">${btn('v_power_toggle', 'Power (hold)', { on: f.pwr, confirm: 1 })}${btn('v_power_throttle_down', 'Throttle −')}${btn('v_power_throttle_up', 'Throttle +')}${btn('v_cooler_throttle_down', 'Coolers −')}${btn('v_cooler_throttle_up', 'Coolers +')}${btn(A + 'reset', 'Reset pips')}</div>
+      <div class="note" style="text-align:center;padding-bottom:2px;font-size:15px">Pip levels aren't sent by the game: see your cockpit MFD.</div></div>`;
+  },
+  shields() {
+    const f = faces() || [], s = veh().shields || {}, H = Math.min($('view').clientHeight * .5, $('view').clientWidth * .42);
+    const plus = (dir, x, y) => `<div class="p sym ${has('v_shield_raise_level_' + dir) ? '' : 'nokey'}" style="left:${x}%;top:${y}%" data-a="v_shield_raise_level_${dir}">+</div>`;
+    const v = (i, x, y) => `<div class="p val" style="left:${x}%;top:${y}%${f[i] === null || f[i] === undefined || f[i] > .6 ? '' : f[i] > .25 ? ';color:var(--warn)' : ';color:var(--bad)'}">${pct(f[i])}</div>`;
+    return `<div class="stage">${shieldSvg()}${shipPic(Math.round(H))}<div class="corner" style="left:14px"><i>Shields</i><span class="big" style="color:#45d5ee">${pct(veh().shields ? s.level || 0 : null)}</span></div>
+      ${v(0, 50, 13)}${plus('forward', 61, 13)}${v(1, 50, 90)}${plus('back', 61, 90)}${v(2, 9, 58)}${plus('left', 9, 45)}${v(3, 91, 58)}${plus('right', 91, 45)}
+      <div class="p b ${has('v_shield_reset_level') ? '' : 'nokey'}" style="right:6px;left:auto;top:9%;transform:translateY(-50%);min-height:46px" data-a="v_shield_reset_level">↺ Reset</div></div>`;
+  },
+  weapons() {
+    const w = S.weapons || {}, g = w.weapons || [];
+    return `<div class="fill"><div style="padding:4px 18px;font-size:22px;display:flex;justify-content:space-between"><span>Guns</span><span class="k">${esc(w.preset_name || '')}</span></div><div class="list" id="list">${g.map(x => `<div class="row ro"><div class="n">${esc(gun(x))}<div class="s">${x.is_powered ? 'Powered' : 'No power'}</div></div><span class="dot ${x.ready_to_fire ? 'g' : x.is_powered ? 'y' : ''}"></span><span class="k" style="width:86px">${x.ready_to_fire ? 'Ready' : 'Not ready'}</span><span class="dot ${x.contained_in_preset ? 'w' : ''}"></span><span class="k" style="width:104px">${x.contained_in_preset ? 'Selected' : 'Not selected'}</span></div>`).join('') || '<div class="center" style="height:100%"><div class="big">No guns</div></div>'}</div>
+      <div class="grid" style="grid-template-columns:repeat(3,1fr)">${btn('v_weapon_gimbals_state_toggle', 'Gimbals locked', { on: live().gimbalLocked })}${btn('v_weapon_staggered_fire_toggle', 'Staggered', { on: live().stagger })}${btn('v_power_toggle_weapons', 'Weapon power', { on: live().pwrWpn })}</div>
+      <div class="note" style="text-align:center;padding-bottom:3px">Selected = in the gun group you're using now. Ammo and the four group boxes aren't sent by the game.</div></div><div id="sb"></div>`;
+  },
+};
+const put = (id, h) => { if (last[id] === h) return false; last[id] = h; $(id).innerHTML = h; return true; };
+let finger = null;   // what is being touched; nothing under it is redrawn meanwhile
+function bar() { const l = $('list'), b = $('sb'); if (!b) return; const more = l && l.scrollHeight > l.clientHeight + 2; b.style.display = more ? '' : 'none'; if (!more) return;
+  const r = l.getBoundingClientRect(), v = $('view').getBoundingClientRect(), h = Math.max(30, r.height * l.clientHeight / l.scrollHeight); b.style.height = h + 'px'; b.style.top = r.top - v.top + (r.height - h) * l.scrollTop / (l.scrollHeight - l.clientHeight) + 'px'; }
+function render() {
+  if (finger) return;
+  const v = VIEWS.find(x => x[0] === view), on = S.connected && !S.stale && S.vehicle && S.vehicle.state;
+  put('ann', ['pwr', 'wpn', 'thr', 'shld', 'cool'].map(k => { const s = on ? ann(k) : 'OFF'; return `<div class="${/MAJOR/.test(s) ? 'major' : /MINOR/.test(s) ? 'minor' : s === 'NOMINAL' ? '' : 'off'} ${/FLASHING/.test(s) ? 'flash' : ''}" data-ann="${k}">${k}</div>`; }).join(''));
+  const l = $('list'), top = l ? l.scrollTop : 0;
+  if (put('view', on ? PAGES[view]() : `<div class="fill"><div class="center"><div class="big">${S.connected && !S.stale ? 'No ship' : 'No signal'}</div><div class="note">${S.connected && !S.stale ? 'Sit in your ship and this MFD comes on.' : 'Waiting for live data from Star Citizen.'}</div></div></div>`) && $('list')) $('list').scrollTop = top;
+  bar();
+  const a = v[2] && `v_mfd_select_view_${v[2]}_short`, ar = (d, s) => `<div class="b ar ${has('v_mfd_movement_' + d + '_short') ? '' : 'nokey'}" style="font-size:20px" data-a="v_mfd_movement_${d}_short">${s}</div>`;
+  put('cock', `<div class="b ${sync ? 'on' : ''}" data-sync="1">Follow: ${sync ? 'on' : 'off'}</div>${a ? btn(a, 'Show in cockpit', { cls: 'wide' }) : '<div class="b wide" style="opacity:.35">No cockpit key for this page</div>'}${ar('left', '◀')}${ar('up', '▲')}${ar('down', '▼')}${ar('right', '▶')}<style>.wide{flex:1}#cock .ar.nokey::after{content:none}</style>`);
+  put('title', v[1]);
+}
+let inCockpit = '';   // the page we last opened in the cockpit
+let tt; function toast(m) { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => { $('toast').style.display = 'none'; }, 2600); }
+async function send(a, phase, ms) {
+  const pg = /^v_mfd_select_view_(.+)_short$/.exec(a);
+  try { const r = await (await fetch('/api/press', { method: 'POST', headers: { 'content-type': 'application/json', 'x-mfd': '1' }, body: JSON.stringify({ a, phase, ms }), keepalive: phase === 'up' })).json(); if (pg) inCockpit = r.ok ? pg[1] : ''; if (!r.ok) toast(r.message || r.status || 'Failed'); return r; }
+  catch { toast('Panel service not running'); return { ok: false }; }
+}
+function show(id) {
+  view = id; keep('view', id); last.view = null; render(); if ($('list')) { $('list').scrollTop = 0; bar(); }
+  const k = VIEWS.find(v => v[0] === id)[2], a = k && `v_mfd_select_view_${k}_short`; if (sync && a && has(a)) send(a, 'tap');
+}
+// ---- touch: a press counts when the finger lifts where it went down; sliding scrolls the list instead
+document.addEventListener('pointerdown', e => {
+  if (finger) return; try { document.documentElement.setPointerCapture(e.pointerId); } catch { }   // a mouse let go outside this page still counts as let go
+  const el = e.target.closest('[data-a],[data-go],[data-tab],[data-sync],[data-ann]'), list = e.target.closest('.list');
+  finger = { id: e.pointerId, el, list, x: e.clientX, y: e.clientY, top: list ? list.scrollTop : 0, moved: false };
+  if (!el) return; el.classList.add('down');
+  if (el.dataset.hold && !el.classList.contains('nokey')) { finger.held = el.dataset.a; send(el.dataset.a, 'down'); }
+  if (el.dataset.confirm && !el.classList.contains('nokey')) { el.classList.add('arm'); finger.t = setTimeout(() => { if (finger && !finger.moved) { finger.done = true; el.classList.remove('arm'); send(el.dataset.a, 'tap'); } }, 600); }
+});
+document.addEventListener('pointermove', e => {
+  if (!finger || e.pointerId !== finger.id) return; const dy = e.clientY - finger.y, dx = e.clientX - finger.x;
+  if (!finger.moved && Math.hypot(dx, dy) > 14 && !finger.held) { finger.moved = true; clearTimeout(finger.t); if (finger.el) finger.el.classList.remove('down', 'arm'); }
+  if (finger.moved && finger.list) { finger.list.scrollTop = finger.top - dy; bar(); }
+});
+function lift(e, cancel) {
+  if (!finger || (e && e.pointerId !== finger.id)) return; const f = finger, el = f.el; finger = null; clearTimeout(f.t);
+  if (el) el.classList.remove('down', 'arm');
+  if (f.held) send(f.held, 'up');
+  else if (el && !cancel && !f.moved && !f.done) {
+    const d = el.dataset;
+    if (d.go) show(VIEWS[(VIEWS.findIndex(v => v[0] === view) + +d.go + VIEWS.length) % VIEWS.length][0]);
+    else if (d.tab) { tab = d.tab; keep('tab', tab); last.view = null; render(); if ($('list')) { $('list').scrollTop = 0; bar(); } }
+    else if (d.sync) { sync = !sync; keep('sync', sync ? '1' : '0'); toast(sync ? 'Changing page here also changes it in the cockpit' : 'The cockpit MFD stays as it is'); }
+    else if (d.ann) show({ pwr: 'power', wpn: 'weapons', thr: 'ifcs', shld: 'shields', cool: 'diag' }[d.ann]);
+    else if (d.confirm && !el.classList.contains('nokey')) toast('Keep your finger on it a little longer');
+    else if (el.classList.contains('nokey')) toast('No key for this yet: bind it in the game' + (OPT.setupKeys === false ? '' : ', or use SET UP KEYS (game closed)'));
+    else if (d.pw && inCockpit !== 'resource_network' && has('v_mfd_select_view_resource_network_short')) { send('v_mfd_select_view_resource_network_short', 'tap'); toast('Power page opened in the cockpit: now use the arrows'); }
+    else if (d.a) send(d.a, 'tap', d.ms ? +d.ms : undefined);
+  }
+  render();
+}
+document.addEventListener('pointerup', e => lift(e)); document.addEventListener('pointercancel', e => lift(e, true)); document.addEventListener('lostpointercapture', e => lift(e, true)); document.addEventListener('visibilitychange', () => { if (document.hidden) lift(null, true); }); window.addEventListener('blur', () => lift(null, true)); window.addEventListener('pagehide', () => lift(null, true));
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+let themeKey = '', MINE_COL = {};
+function theme() {
+  const c = String(veh().class_name || '').split('_')[0].toUpperCase(), k = OPT.shipColors === false ? 'DEFAULT' : THEMES[c] || MINE_COL[c] ? c : 'CRUS'; if (k === themeKey) return; themeKey = k;
+  const own = (MINE_COL[k] || {}).acc, t = THEMES[k] || THEMES.CRUS, hex = /^#[0-9a-f]{6}$/i.test(own || ''), r = document.documentElement.style;
+  r.setProperty('--acc', hex ? own : t.acc); r.setProperty('--glow', hex ? [1, 3, 5].map(i => parseInt(own.slice(i, i + 2), 16)).join(',') : t.glow);
+}
+let asking = false, askedAt = 0, infoFailed = false, OPT = {};
+async function info() {   // which buttons have a key or can go straight to the game, and the guns' real names
+  const k = S.layoutVersion + '|' + (S.weapons && S.weapons.weapons || []).map(w => w.name).join(); if (k === infoKey || asking || infoFailed && Date.now() - askedAt < 3000) return; asking = true; askedAt = Date.now();
+  try {
+    const j = await (await fetch('/api/mfd', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json(); INFO = { routes: j.routes || {}, names: j.names || {} };
+    const l = await (await fetch('/api/layout', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json(); OPT = l.options || {}; MINE_COL = l.themes || {}; themeKey = ''; infoKey = k; infoFailed = false;   // your colours and switches from the customizer
+  } catch { infoFailed = true; } asking = false;
+}
+const es = new EventSource('/events');
+// text from the game (names other players chose too) can never become page code: the same cleaning as the panel's own page
+const gameText = v => typeof v === 'string' ? (/[<>"'`]/.test(v) ? v.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”').replace(/'/g, '’').replace(/`/g, 'ˋ') : v)
+  : Array.isArray(v) ? v.map(gameText) : v && typeof v === 'object' ? (Object.keys(v).forEach(k => { v[k] = gameText(v[k]); }), v) : v;
+es.onmessage = async e => { S = gameText(JSON.parse(e.data)); theme(); await info(); askParts(); render(); };
+es.onerror = () => { S = {}; infoKey = ''; render(); };
+window.addEventListener('resize', () => { last.view = null; render(); });
+render();
+</script></body></html>

@@ -116,6 +116,34 @@ public static class SCK {
     held.Clear(); heldMouse.Clear(); }
   static void Key(int sc, bool ext, bool up) { int id = (sc << 1) | (ext ? 1 : 0); if (up) held.Remove(id); else held.Add(id); var i = new IN[1]; i[0].type = 1; i[0].u.k.sc = (ushort)sc; i[0].u.k.flags = 8u | (ext ? 1u : 0u) | (up ? 2u : 0u);
     if (SendInput(1, i, Marshal.SizeOf(typeof(IN))) == 1) Sent++; else { Failed++; LastErr = Marshal.GetLastWin32Error(); } }
+  // text as characters, not as keys: a game that isn't in a text box ignores it, so no letter can hit a ship control
+  public static void Type(string s) { foreach (char c in s) { for (int up = 0; up < 2; up++) { var i = new IN[1]; i[0].type = 1; i[0].u.k.sc = c; i[0].u.k.flags = 4u | (up == 1 ? 2u : 0u);
+    if (SendInput(1, i, Marshal.SizeOf(typeof(IN))) == 1) Sent++; else { Failed++; LastErr = Marshal.GetLastWin32Error(); } Thread.Sleep(6); } } }
+  [DllImport("user32.dll")] static extern bool EmptyClipboard();
+  [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint f, IntPtr h);
+  // text into a text box of the game: on the clipboard, then Left Ctrl + V (the game's own paste key)
+  // Only while that program is in front, looked at again right before each key. False = nothing was pasted
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint f, UIntPtr n);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalFree(IntPtr h);
+  [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr h);
+  static bool Front(string proc) { return IsProc(GetForegroundWindow(), proc); }
+  public static bool Paste(string proc, string s) {
+    byte[] b = System.Text.Encoding.Unicode.GetBytes(s + (char)0); bool set = false;
+    for (int i = 0; i < 10 && !set; i++) {
+      if (!Front(proc)) return false;
+      if (!OpenClipboard(IntPtr.Zero)) { Thread.Sleep(20); continue; }
+      try {
+        EmptyClipboard(); IntPtr h = GlobalAlloc(2, (UIntPtr)(uint)b.Length); if (h == IntPtr.Zero) return false;
+        IntPtr p = GlobalLock(h); if (p == IntPtr.Zero) { GlobalFree(h); return false; }
+        Marshal.Copy(b, 0, p, b.Length); GlobalUnlock(h);
+        set = SetClipboardData(13, h) != IntPtr.Zero; if (!set) { GlobalFree(h); return false; }
+      } finally { CloseClipboard(); }
+    }
+    if (!set || !Front(proc)) return false;
+    clipSeen = GetClipboardSequenceNumber(); clipStarted = true; bool sent = false; int failed = Failed;
+    try { Key(29, false, false); Thread.Sleep(40); if (Front(proc)) { Key(47, false, false); sent = true; Thread.Sleep(50); Key(47, false, true); Thread.Sleep(30); } } finally { Key(29, false, true); }
+    return sent && Failed == failed;   // Windows refused a key: not pasted
+  }
   public static string Stats() { return "sent=" + Sent + " failed=" + Failed + " lastErr=" + LastErr + " size=" + Marshal.SizeOf(typeof(IN)); }
   static void Mouse(string b, bool up) { if (b != "wu" && b != "wd") { if (up) heldMouse.Remove(b); else heldMouse.Add(b); } var i = new IN[1]; i[0].type = 0; uint f = 0; uint d = 0;
     if (b == "wu") { f = 0x800; d = 120; } else if (b == "wd") { f = 0x800; d = unchecked((uint)-120); }
@@ -124,7 +152,8 @@ public static class SCK {
     if ((b == "wu" || b == "wd") && up) return;
     i[0].u.m.flags = f; i[0].u.m.data = d; SendInput(1, i, Marshal.SizeOf(typeof(IN))); }
   // keys "29:0,49:0"  mouse "" or "1"
-  public static void Down(string keys, string mouse) { foreach (var k in Split(keys)) { var p = k.Split(':'); Key(int.Parse(p[0]), p[1]=="1", false); Thread.Sleep(50);} if (mouse != "-") Mouse(mouse, false); }
+  // proc: that program must be in front, looked at again before every key ("" = any). Letting go is never held back
+  public static void Down(string keys, string mouse, string proc) { bool any = string.IsNullOrEmpty(proc); foreach (var k in Split(keys)) { if (!any && !Front(proc)) return; var p = k.Split(':'); Key(int.Parse(p[0]), p[1]=="1", false); Thread.Sleep(50);} if (mouse != "-" && (any || Front(proc))) Mouse(mouse, false); }
   public static void Up(string keys, string mouse) { if (mouse != "-") Mouse(mouse, true); var a = Split(keys); Array.Reverse(a); foreach (var k in a) { var p = k.Split(':'); Key(int.Parse(p[0]), p[1]=="1", true); Thread.Sleep(40);} }
   static string[] Split(string s) { return (s.Length == 0 || s == "-") ? new string[0] : s.Split(','); }
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -134,6 +163,32 @@ public static class SCK {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool f);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // /showlocation in the game's chat copies "Coordinates: x:... y:... z:..." to the clipboard. Looked at only when the clipboard
+  // changed AND it came from the game (or has no owner while the game is in front); what other programs copy is never read. Returns "x y z" or "".
+  [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
+  [DllImport("user32.dll", SetLastError=true)] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint f);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  static uint clipSeen; static bool clipStarted;
+  static bool IsProc(IntPtr h, string proc) { if (h == IntPtr.Zero) return false; int pid; GetWindowThreadProcessId(h, out pid); try { return string.Equals(System.Diagnostics.Process.GetProcessById(pid).ProcessName, proc, StringComparison.OrdinalIgnoreCase); } catch { return false; } }
+  public static string Loc(string proc, bool now) {
+    uint n = GetClipboardSequenceNumber(); bool first = !clipStarted; clipStarted = true;
+    if (n == clipSeen && !now) return ""; if (first && !now) { clipSeen = n; return ""; }   // what was there before the panel started is old
+    // Star Citizen 5.0 leaves no owner on what it copies: then it only counts while the game is the window in front
+    string s = null;
+    for (int i = 0; i < 5 && s == null; i++) {
+      if (!OpenClipboard(IntPtr.Zero)) { Thread.Sleep(20); continue; }
+      try {   // the owner is looked at with the clipboard open, so nobody can swap the text in between; a clipboard that was busy is tried again next time
+        clipSeen = GetClipboardSequenceNumber(); IntPtr own = GetClipboardOwner(); if (!IsProc(own == IntPtr.Zero ? GetForegroundWindow() : own, proc)) return "";
+        IntPtr h = GetClipboardData(13); if (h == IntPtr.Zero) return ""; ulong size = GlobalSize(h).ToUInt64() / 2; if (size > 200) return "";   // a location line is short: longer text is not even read
+        IntPtr p = GlobalLock(h); if (p == IntPtr.Zero) return ""; try { s = (Marshal.PtrToStringUni(p, (int)size) ?? "").Split((char)0)[0]; } finally { GlobalUnlock(h); } } finally { CloseClipboard(); }
+    }
+    var m = System.Text.RegularExpressions.Regex.Match(s ?? "", @"^\s*Coordinates:\s*x:(-?\d+(?:\.\d+)?)\s+y:(-?\d+(?:\.\d+)?)\s+z:(-?\d+(?:\.\d+)?)\s*$");
+    return m.Success ? m.Groups[1].Value + " " + m.Groups[2].Value + " " + m.Groups[3].Value : "";
+  }
   // the SC Panel monitor window has the keyboard (you clicked it) and a key button was pressed: hand the keyboard back
   // to the game first. Only from our own window, never from any other program.
   public static void GameFront(string proc) {
@@ -157,19 +212,24 @@ while ($true) {
   $p = $l.Split(' ')
   try {
     switch ($p[0]) {
-      'D' { [SCK]::Down($p[1], $p[2]) }
+      'D' { [SCK]::Down($p[1], $p[2], [string]$p[3]) }
+      'K' { [Console]::Out.WriteLine('KOK'); [Console]::Out.Flush() }
       'U' { [SCK]::Up($p[1], $p[2]) }
       'R' { [SCK]::ReleaseAll() }
       'S' { [Console]::Out.WriteLine('STATS ' + [SCK]::Stats()); [Console]::Out.Flush() }
       'G' { [SCK]::GameFront($p[1]) }
+      'T' { [SCK]::Type($p[1]) }
+      'P' { $ok = [SCK]::Paste($p[1], $p[2]); [Console]::Out.WriteLine('PASTED ' + $ok); [Console]::Out.Flush() }
+      'C' { $c = [SCK]::Loc($p[1], ($p[2] -eq 'now')); if ($c) { [Console]::Out.WriteLine('LOC ' + $c); [Console]::Out.Flush() } }
       'F' { $fp = [SCK]::ForegroundPid(); $n = ''; try { $n = (Get-Process -Id $fp).ProcessName } catch {}; [Console]::Out.WriteLine('FG ' + $p[1] + ' ' + $n); [Console]::Out.Flush() }
     }
   } catch { [Console]::Out.WriteLine('ERR ' + $_); [Console]::Out.Flush() }
 }`;
 
+const PASTE_KEYS = '29:0,47:0 -';   // Left Ctrl + V, pressed by the helper itself
 class KeySender {
   constructor(log) {
-    this.log = log; this.ready = false; this.dead = false; this.waiters = new Map(); this.asked = 0; this.held = new Set();   // held: what is down right now, so a new helper can let go of it if this one dies
+    this.log = log; this.ready = false; this.dead = false; this.waiters = new Map(); this.asked = 0; this.held = new Set(); this.target = ''; this.readyAt = 0; this.diedAt = 0;   // held: what is down right now, so a new helper can let go of it if this one dies
     const enc = Buffer.from(PS_LOOP, 'utf16le').toString('base64');
     this.ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '';
@@ -177,19 +237,23 @@ class KeySender {
       buf += d; let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (line === 'READY') { this.ready = true; log('Key sender ready'); }
+        if (line === 'READY') { this.ready = true; this.readyAt = Date.now(); log('Key sender ready'); }
+        else if (line === 'KOK') { for (const c of this.handed || []) this.held.delete(c); this.handed = null; }   // the keys of the helper before this one are really up
         else if (line.startsWith('FG ')) { const [, n, name] = /^FG (\d+) ?(.*)$/.exec(line) || []; const w = this.waiters.get(+n); if (w) w(name || ''); }
+        else if (line.startsWith('PASTED ')) { this.held.delete(PASTE_KEYS); const w = this.onPasted; this.onPasted = null; if (w) w(line === 'PASTED True'); }
+        else if (line.startsWith('LOC ')) { const [x, y, z] = line.slice(4).split(' ').map(Number); if ([x, y, z].every(Number.isFinite) && this.onLocation) this.onLocation({ x, y, z }); }
         else if (line) log('keysender:', line);
       }
     });
     this.ps.stderr.on('data', d => log('keysender err:', String(d).trim()));
-    this.ps.on('exit', c => { this.ready = false; this.dead = true; for (const w of [...this.waiters.values()]) w(''); log('Key sender exited', c); });
+    this.ps.on('exit', c => { this.ready = false; this.dead = true; this.diedAt = Date.now(); for (const w of [...this.waiters.values()]) w(''); log('Key sender exited', c); });
     // could not start (antivirus, policy) or writing after it died: log it, never take the panel service down
     this.ps.on('error', e => { this.ready = false; this.dead = true; log('Key sender failed:', e.message); });
     this.ps.stdin.on('error', e => { this.ready = false; this.dead = true; log('Key sender pipe:', e.message); });
   }
   send(cmd) { if (this.ps.exitCode === null && !this.ps.killed) try { this.ps.stdin.write(cmd + '\n'); } catch (e) { this.log('Key sender write:', e.message); } }
-  down(combo) { const c = `${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`; this.held.add(c); this.send('D ' + c); }
+  down(combo) { const c = `${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`; this.held.add(c); this.send('D ' + c + (this.target ? ' ' + this.target : '')); }
+  wheel(combo) { this.down(combo); this.up(combo); }   // one notch; up lets go of a Ctrl or Alt that belongs to it
   up(combo) { const c = `${combo.keys.join(',') || '-'} ${combo.mouse || '-'}`; if (!this.dead && this.ps.exitCode === null) this.held.delete(c); this.send('U ' + c); }   // helper gone: stays on the list for the next one
   // the front window's process name; every question has a number, so a late answer never goes to a newer question
   foreground() {
@@ -199,13 +263,16 @@ class KeySender {
       this.waiters.set(n, w); this.send('F ' + n);
     });
   }
+  // true once the text really went into that program
+  paste(proc, text) { return new Promise(r => { const t = setTimeout(() => { this.onPasted = null; r(false); }, 3000); this.onPasted = ok => { clearTimeout(t); r(ok); }; this.held.add(PASTE_KEYS); this.send('P ' + proc + ' ' + text); }); }
   async tap(combo, holdMs, times = 1) {
     for (let t = 0; t < times; t++) {
       this.down(combo); await sleep(holdMs); this.up(combo);
       if (t < times - 1) await sleep(70);
     }
   }
-  takeOver(old) { for (const c of old.held) this.send('U ' + c); old.held.clear(); old.stop(); }   // the old helper died with keys down
+  // the old helper died with keys down: let go of them. They stay on the list until this helper says it did, in case it dies too
+  takeOver(old) { this.handed = [...old.held]; for (const c of this.handed) { this.held.add(c); this.send('U ' + c); } this.send('K'); old.held.clear(); old.stop(); }
   releaseAll() { this.held.clear(); this.send('R'); }
   // Release everything, close stdin so the helper exits by itself; force-kill only as a last resort.
   stop() { try { this.send('R'); this.ps.stdin.end(); setTimeout(() => { try { this.ps.kill(); } catch { } }, 1500).unref(); } catch { } }

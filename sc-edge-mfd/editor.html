@@ -456,7 +456,7 @@ $('bKeys').onclick = async () => {
   const r = await H('/api/setup-keys', { method: 'POST', body: '{}' });
   if (!r.ok) return modal(`<h3>SET UP KEYS</h3><div class="msg warn">${esc(r.message || 'Could not read your keybinds.')}</div>`);
   if (!r.plan.length) return modal('<h3>SET UP KEYS</h3><div class="msg ok">Every button already has a key.</div>');
-  modal(`<h3>SET UP KEYS</h3><p>${r.plan.length} buttons have no key. They will get these spare keys (your binds are backed up first; joystick binds are not touched). <b>Star Citizen must be closed.</b></p>
+  modal(`<h3>SET UP KEYS</h3><p>${r.plan.length} buttons have no key. They will get these spare keys (your binds are backed up first; joystick binds are not touched). <b>Star Citizen must be closed.</b></p><p class="small">Your choice: this edits the game's keybind file (actionmaps.xml), and CIG's rules for telemetry apps say not to change game files. You can also bind these yourself in the game, or leave them.</p>
     <div class="small" style="columns:2">${r.plan.map(p => `${esc((ACT[p.action] || {}).label || p.action)}: <code>${esc(p.kb.toUpperCase())}</code>`).join('<br>')}</div>
     <div style="margin-top:10px"><button class="pri" id="mGo">Add these keys</button></div>`);
   $('mGo').onclick = async () => { const a = await H('/api/setup-keys', { method: 'POST', body: '{"apply":true}' });

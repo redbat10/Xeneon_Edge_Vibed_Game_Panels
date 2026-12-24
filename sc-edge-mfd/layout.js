@@ -89,8 +89,20 @@ const PAGES = [
       { a: 'v_lock_all_doors', a2: 'v_unlock_all_doors', label: 'Lock', icon: 'lock', lit: 'locked', on: ['Locked', 'lock'], off: ['Unlocked', 'unlock'] },
       { a: 'v_toggle_all_portlocks', label: 'Port Locks', icon: 'port' },
       { a: 'v_ifcs_speed_limiter_toggle', label: 'Speed Limit', icon: 'limiter', lit: 'limiter', on: ['Limiter On', 'limiter'], off: ['Limiter Off', 'limiteroff'] },
+      { a: 'v_ifcs_speed_limiter_down', label: 'Limit -', icon: 'minus', hold: true },
+      { a: 'v_ifcs_speed_limiter_up', label: 'Limit +', icon: 'plus', hold: true },
       { a: 'v_ifcs_gravity_compensation_toggle', label: 'Grav Comp', icon: 'gcomp', lit: 'gcomp', on: ['Grav Comp On', 'gcomp'], off: ['Grav Comp Off', 'gcompoff'] },
       { a: 'v_ifcs_wind_compensation_toggle', label: 'Wind Comp', icon: 'wind', lit: 'wind', on: ['Wind Comp On', 'wind'], off: ['Wind Comp Off', 'windoff'] },
+    ] },
+    { title: 'MODES · SEATS', buttons: [
+      { a: 'v_atc_loading_area_request', label: 'Loading Area', icon: 'sc-cargogrid' },
+      { a: 'v_set_quantum_mode', label: 'Quantum Mode', icon: 'qt' },
+      { a: 'v_set_refuel_mode', label: 'Refuel Mode', icon: 'fuel' },
+      { a: 'v_transform_cycle', label: 'Transform', icon: 'swap', lit: 'transform' },
+      { a: 'v_set_scan_mode', label: 'Scan Mode', icon: 'scan' },
+      { a: 'v_enter_remote_turret_1', label: 'Turret 1', icon: 'crosshair' },
+      { a: 'v_enter_remote_turret_2', label: 'Turret 2', icon: 'crosshair' },
+      { a: 'v_enter_remote_turret_3', label: 'Turret 3', icon: 'crosshair' },
     ] },
   ] },
   { id: 'combat', label: 'COMBAT', icon: 'combat', groups: [
@@ -125,6 +137,40 @@ const PAGES = [
       { a: 'v_target_hail', label: 'Hail', icon: 'hail' },
     ] },
   ] },
+  // GUNNER: shown only in a gunner seat, in the place of FLIGHT and COMBAT (flags.js scTabs). The game doesn't offer turret
+  // controls to apps, so turret_* are keys, and it doesn't say whether gyro, mouse aim, ESP or the limiter is on: no lights
+  { id: 'gunner', label: 'GUNNER', icon: 'crosshair', groups: [
+    { title: 'TURRET', buttons: [
+      { a: 'turret_gyromode', label: 'Gyro', icon: 'gimbal' },
+      { a: 'turret_mouse_mode_cycle', label: 'Mouse Aim', icon: 'aim' },
+      { a: 'turret_recenter', label: 'Recenter', icon: 'reset', hold: true },
+      { a: 'turret_esp_toggle', label: 'Turret ESP', icon: 'esp' },
+      { a: 'turret_remote_cycle_prev', label: 'Prev Turret', icon: 'prev' },
+      { a: 'turret_remote_cycle_next', label: 'Next Turret', icon: 'next' },
+      { a: 'turret_change_position', label: 'Position', icon: 'swap' },
+      { a: 'turret_remote_exit', label: 'Exit Turret', icon: 'foot' },
+    ] },
+    { title: 'SPEED · WEAPONS', buttons: [
+      { a: 'turret_limiter_toggle', label: 'Turret Limiter', icon: 'limiter' },
+      { a: 'turret_limiter_rel_decrease', label: 'Limit -', icon: 'minus', hold: true },
+      { a: 'turret_limiter_rel_increase', label: 'Limit +', icon: 'plus', hold: true },
+      { a: 'v_weapon_staggered_fire_toggle', label: 'Stagger', icon: 'stagger', lit: 'stagger', on: ['Stagger On', 'stagger'], off: ['Stagger Off', 'staggeroff'] },
+      { a: 'v_weapon_gimbals_state_toggle', label: 'Gimbal Lock', icon: 'gimbal', lit: 'gimbalLocked', on: ['Gimbal Locked', 'gimballock'], off: ['Gimbal Free', 'gimbal'] },
+      { a: 'v_weapon_aim_type_cycle', label: 'Aim Type', icon: 'aim' },
+      { a: 'v_weapon_pip_prec_line_toggle', label: 'Precision Lines', icon: 'crosshair', lit: 'precLines' },
+      { a: 'v_light_amplification_toggle', label: 'Night Vis', icon: 'nv', lit: 'nightVis' },
+    ] },
+    { title: 'TARGET', buttons: [
+      { a: 'v_target_toggle_lock_index_1', label: 'Lock 1', icon: 'lock1' },
+      { a: 'v_target_toggle_lock_index_2', label: 'Lock 2', icon: 'lock2' },
+      { a: 'v_target_toggle_lock_index_3', label: 'Lock 3', icon: 'lock3' },
+      { a: 'v_target_unlock', label: 'Unlock', icon: 'unlocktgt' },
+      { a: 'v_target_toggle_pin_index_1', label: 'Pin 1', icon: 'pin' },
+      { a: 'v_target_remove_all_pins', label: 'Clear Pins', icon: 'clear' },
+      { a: 'v_auto_targeting_toggle_long', label: 'Auto Target', icon: 'auto' },
+      { a: 'v_target_hail', label: 'Hail', icon: 'hail' },
+    ] },
+  ] },
   { id: 'mining', label: 'MINING', icon: 'mining', groups: [
     { title: 'LASER', buttons: [
       { a: 'v_set_mining_mode', label: 'Mining Mode', icon: 'mining' },
@@ -146,6 +192,12 @@ const PAGES = [
       { a: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', lit: 'pwrShd', on: ['Shields On', 'shield'], off: ['Shields Off', 'shieldoff'] },
       // becomes a Warchest button when you switch Warchest on in Edge Board settings > Companion apps (Weapons is also on COMBAT and SHIP > POWER)
       { a: 'v_power_toggle_weapons', label: 'Weapons', icon: 'gun', lit: 'pwrWpn', on: ['Weapons On', 'gun'], off: ['Weapons Off', 'gunoff'], app: 'warchest', appLabel: 'Warchest', appIcon: 'chest' },
+    ] },
+    { title: 'SCAN · CARGO', buttons: [
+      { a: 'v_scanning_trigger_scan', label: 'Scan', icon: 'scan', hold: true },
+      { a: 'v_dec_scan_focus_level', label: 'Scan Focus -', icon: 'minus' },
+      { a: 'v_inc_scan_focus_level', label: 'Scan Focus +', icon: 'plus' },
+      { a: 'v_jettison_volatile_cargo', label: 'Jettison Volatile', icon: 'clear', confirm: true },
     ] },
   ] },
   { id: 'salvage', label: 'SALVAGE', icon: 'salvage', groups: [
@@ -205,6 +257,8 @@ const PAGES = [
       { label: 'Course Prediction', lit: 'coursePred' },
       { a: 'v_light_amplification_toggle', label: 'Night Vision', lit: 'nightVis' },
       { a: 'v_lights', label: 'Ship Lights', lit: 'lights' },
+      { a: 'headtrack_enabled', label: 'Head Tracking' },
+      { a: 'headtrack_recenter_device', label: 'Recenter Head Track' },
     ] },
     { id: 'diag-systems', view: 'diag', title: 'SYSTEMS', buttons: [
       { a: 'v_power_toggle', label: 'Power Plant', lit: 'pwr', icon: 'sc-powerplant', confirm: true },

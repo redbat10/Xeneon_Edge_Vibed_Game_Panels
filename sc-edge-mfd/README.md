@@ -21,11 +21,26 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 **FLIGHT**: buttons light up with the game's real state (gear, lights, power, ESP...).
 ![Flight page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-flight.png)
 
-**MINING**
+**Slide-over MFD**: tap MFD on any page and a cockpit-style MFD opens beside your buttons. Tap again and it closes.
+![Slide-over MFD, self status](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mfd-self.png)
+
+**MFD › Diagnostics**: what is healthy, damaged or off, with the parts this ship model is sold with.
+![MFD diagnostics](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mfd-diag.png)
+
+**MFD › Power**
+![MFD power](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mfd-power.png)
+
+**MINING**: the ores where you are, with their RS value.
 ![Mining page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mining.png)
+
+**MINING › RS TABLE**: every ore's RS value, multiplied up to the biggest cluster it comes in.
+![RS table](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-rs-table.png)
 
 **COMBAT**
 ![Combat page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-combat.png)
+
+**GUNNER**: takes the place of COMBAT when you sit in a turret.
+![Gunner page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-gunner.png)
 
 **SALVAGE**
 ![Salvage page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-salvage.png)
@@ -44,6 +59,9 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 
 **STASH › ORES**: what you hold per station, with quality. MOVE ▸ changes where it is: one line, part of a line or a whole station.
 ![Ores per station](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-ores.png)
+
+**STASH › MOVE**: pick the system, then the station, or a planet or moon and the place on it.
+![Move form](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-move.png)
 
 **STASH › BLUEPRINTS**: your blueprints from the game logs, what each one is, and whether your stock can craft it.
 ![Blueprints](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-stash-blueprints.png)
@@ -67,7 +85,7 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
    - finds your Star Citizen folder,
    - copies the game's own HUD icons from your install (ship pictures for 251 ships are already included),
    - turns on the game's live-data feed (`GRPC_CLIENT_SERVER_ENABLED`, optional),
-   - gives panel buttons spare keyboard keys (backs up your binds, never touches joysticks),
+   - optional, off unless you say yes: gives panel buttons spare keyboard keys (backs up your binds, never touches joysticks),
    - makes shortcuts.
 3. Start Star Citizen with the **SC Edge MFD + RSI Launcher** shortcut (or run `start-panel.cmd`,
    then start the game any way you like). The panel appears on the Edge when the game runs.
@@ -92,7 +110,13 @@ the panel reads it from there.
   system.
 - **You:** health, oxygen, temperature, hunger and thirst.
 - **Your aUEC balance.**
-- **Game info:** FPS, ping and server FPS.
+- **Game info:** FPS, ping, packet loss, server FPS and server hitches.
+- **Your seat:** pilot, gunner or crew. The tabs you need go to the top, and in a gunner seat one **GUNNER** tab takes the
+  place of FLIGHT and COMBAT: gyro, mouse aim, recenter, turret ESP and limiter, switching turrets, weapons and targets.
+  Turret controls work through your keybinds (the game doesn't offer them to apps), and the game doesn't say whether gyro
+  or mouse aim is on, so those buttons don't light up.
+- **Tracked contract:** current step and time left. **Law:** whose rules apply where you are, and your CrimeStat.
+- **Alerts:** downed, dead, overdosed.
 - **Ship:** shields, hull, fuel and weapons, the same as before.
 
 **Buttons go straight to the game:** in 5.0 the game offers about 190 actions the panel can press directly, with no
@@ -216,13 +240,52 @@ Everything can be changed and switched off:
 - **Options**: auto page switching, ship colours, ship pictures, Ctrl+Alt+E mouse jump, key labels, clock screen.
 - **Side panel**: each info card and top-bar item on/off.
 - **Colours**: main and second colour for every ship maker.
-- **Set up keys** (game closed), **Export keybinds** (a Star Citizen control profile), **Export iCUE widget**.
+- **MFD button** on/off (see *Slide-over MFD*).
+- **Set up keys** (optional, game closed), **Export keybinds** (a Star Citizen control profile), **Export iCUE widget**.
 
 Your layout is saved in `custom.json` (backups in `cache\custom-backups`). Delete it to start over.
 
+## Mining: the right ores by themselves
+
+The mining card and the RS table pick the place you're at. The game names planets and moons but not belts, so there the
+panel uses where your last quantum jump ended: Levski means Glaciem Ring, a People's Service Station means Keeger Belt.
+That's right nearly always. Dropped out on the way (Aaron Halo), flew there without a jump, or it's wrong? Tap **MY POSITION** on the mining card. It presses Enter, pastes
+`/showlocation` into the game chat and presses Enter (the chat window has to be open, F12), the game copies your position, and the
+panel looks up the nearest moon, station, base or belt and shows it. Typing it yourself works too, and the customizer has it as *My Position* for any page or Stream
+Deck key. It replaces what was on your clipboard. The panel skips anything another program copied, uses nothing
+but a short location line, and forgets it when you jump away: it is never saved or sent. The map of the systems comes from the Star Citizen Wiki,
+downloaded the first time and with *Update data*. Switch it off in the customizer. Or tap the place name and pick one yourself; that counts
+until you go somewhere else.
+
+## Slide-over MFD
+
+Tap **MFD** under the page tabs: a working ship MFD slides in where Discord docks, next to your buttons. Tap **MFD** again
+or **CLOSE MFD** to slide it away. It looks and works like the one in your
+cockpit: Self Status, Target Status, Scanning, Configuration (Flight, Gunnery, HUD), Communications, IFCS, Diagnostics,
+Power Management, Shields and Weapon Config, with live ship data and buttons that work.
+
+- **‹ ›** changes the page. **Show in cockpit** opens the same page on your real MFD, the four arrows move around on it, and
+  **Follow** does it by itself every time you change page here. These need keys (bind them in the game, or Set up keys).
+- Not sent by the game, so not shown: power pip levels, ammo, target data, scan results, contacts, health of single parts.
+- **Diagnostics** and **Power** list the parts your ship is sold with, looked up once per ship in the Star Citizen Wiki. The game
+  doesn't say what you fitted yourself. The arrow pad on Power changes any column on your cockpit's power page: mining lasers too.
+- Prefer the simple SHIP pages? Switch off *The MFD looks and works like the one in your cockpit* in the customizer.
+
+- It's our own rebuild. The game doesn't send its real MFD screens.
+- Discord and the MFD use the same space, one at a time: opening the MFD sends a docked Discord back, docking Discord
+  closes the MFD (inside the Edge Board).
+- On a panel that isn't the full width of the Edge it takes the place of the info cards.
+- Power pip levels aren't sent by the game, so POWER has the buttons but not the current pips.
+
 ## Keybinds
 
-The panel presses keyboard keys. **Set up keys** (setup step 6, or the customizer button) only *adds*
+Since 5.0 most buttons go straight to the game and need no key. The rest press keyboard keys.
+
+**Set up keys is optional.** It edits the game's keybind file, and CIG's rules for telemetry apps say not to change game
+files, so it's your call: bind the few buttons that are left in the game yourself, or leave them. To hide it, switch off
+*Offer SET UP KEYS* in the customizer's options.
+
+It (setup step 6, or the customizer button) only *adds*
 spare keys for actions that have none, after backing up `actionmaps.xml`. Joystick binds are never touched.
 
 `share-keys\layout_SC_Edge_MFD_exported.xml` is a complete keyboard profile from the author's PC
@@ -342,6 +405,23 @@ Switch it on in Edge Board settings › Companion apps; the MINING page's Weapon
 - Keys are only sent when Star Citizen is the window in front; Self-Destruct and Eject can't be pressed.
 - The service only listens on your own PC (127.0.0.1) and refuses requests from websites.
 - The panel window never takes focus from the game; touching it doesn't move your mouse.
+
+## Privacy
+
+**We never collect anything about you.** No accounts, no tracking, no statistics, nothing sent to us or anyone else.
+What the panel reads from the game stays on your PC. It only goes online to download game data, and each has its own switch:
+
+- **Ship pictures, icons, mining data:** when you ask for them.
+- **List of places** (STASH, MY POSITION): once from the Star Citizen Wiki, the first time you use it.
+- **Parts of a ship** (the MFD's Diagnostics and Power): once per ship model from the Star Citizen Wiki. The Wiki sees which
+  model was asked for (`ARGO_MOLE`), never the name you gave it.
+
+Like any website, those sites see your internet address when something is downloaded.
+
+## Support
+
+Free hobby project: [open an issue](https://github.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/issues) and we'll get to it
+when we get around to it. Never post your telemetry passphrase. CIG doesn't support this panel, so please don't ask them.
 
 ## Changing the code
 

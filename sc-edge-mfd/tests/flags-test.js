@@ -13,6 +13,6 @@ const get = () => new Promise((res, rej) => http.get(url, r => { let s = ''; r.o
   let fail = 0, n = 0;
   const samples = [{}, { vehicle: { state: { flight: { settings: { ifcs_coupled: { active: false } } } } } }];
   for (let i = 0; i < 8; i++) { samples.push(await get()); await new Promise(r => setTimeout(r, 1500)); }
-  for (const S of samples) { n++; const a = JSON.stringify(oldFlags(S)), b = JSON.stringify(scFlags(S)); if (a !== b) { fail++; console.log('DIFF', a, '\n    ', b); } }
+  for (const S of samples) { n++; const a = JSON.stringify(oldFlags(S)), now = scFlags(S); delete now.transform;   /* new since the move */ const b = JSON.stringify(now); if (a !== b) { fail++; console.log('DIFF', a, '\n    ', b); } }
   console.log(fail ? fail + ' of ' + n + ' FAILED' : 'flags identical on ' + n + ' states'); process.exit(fail ? 1 : 0);
 })();

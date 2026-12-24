@@ -6,8 +6,8 @@ const fs = require('fs'), path = require('path'), { execFileSync } = require('ch
 const SRC = path.join(__dirname, '..');
 const OUT_ROOT = process.argv[2] || path.join(SRC, '..', 'SC-Edge-MFD-Share');
 const OUT = path.join(OUT_ROOT, 'SC-Edge-MFD');
-const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js', 'mining.js', 'gamelog.js', 'stash.js', 'ocr-parse.js', 'ocr-digits-seed.json', 'snip.ps1', 'TODO.md',
-  'mfd.html', 'editor.html', 'mock-actions.json', 'mfd-host.ps1', 'cursor-swap.ps1', 'cursor-swap.vbs', 'open-customizer.ps1', 'open-customizer.vbs',
+const FILES = ['bridge.js', 'layout.js', 'custom.js', 'scdir.js', 'keys.js', 'pb.js', 'p4k.js', 'cryxml.js', 'icue-export.js', 'shared.js', 'mining.js', 'places.js', 'parts.js', 'net.js', 'gamelog.js', 'stash.js', 'ocr-parse.js', 'ocr-digits-seed.json', 'snip.ps1', 'TODO.md',
+  'mfd.html', 'ship-mfd.html', 'editor.html', 'mock-actions.json', 'mfd-host.ps1', 'cursor-swap.ps1', 'cursor-swap.vbs', 'open-customizer.ps1', 'open-customizer.vbs',
   'launch-rsi-with-mfd.vbs', 'start-panel.vbs', 'start-panel.cmd', 'customizer.cmd', 'SETUP.cmd', 'setup.ps1',
   'README.md', 'HOW-IT-WORKS.md', 'LICENSE', 'COPYING-NOTICE.md', 'NOTICE.md',
   'tools/setup-keys.js', 'tools/export-sc-keys.js', 'tools/get-icons.js', 'tools/get-game-icons.js', 'tools/get-ships.js', 'tools/clean-icons.js',
@@ -35,14 +35,14 @@ fs.writeFileSync(path.join(OUT, 'icons', 'README.txt'), 'ships/: top/side ship p
 // personal markers: user name, this PC's work folders, and the real telemetry passphrase value (read, never printed)
 // plus any words listed in the environment variable EB_PRIVATE_WORDS (comma separated): kept out of this file so it can be shared
 const marks = [process.env.USERNAME, 'AI-Work', 'discord.env', ...String(process.env.EB_PRIVATE_WORDS || '').split(',').map(x => x.trim())].filter(Boolean);
-try { const sc = require('../scdir').find(); for (const ch of ['LIVE', 'PTU', 'EPTU']) { try { const v = (fs.readFileSync(path.join(sc, ch, 'user.cfg'), 'utf8').match(/passphrase\s*=\s*(\S+)/) || [])[1]; if (v && v.length > 6) marks.push(v); } catch { } } } catch { }
+try { const sc = require('../scdir').find(); for (const ch of ['LIVE', 'PTU', 'EPTU']) { try { const v = (fs.readFileSync(path.join(sc, ch, 'user.cfg'), 'utf8').match(/passphrase\s*=\s*(\S+)/) || [])[1]; if (v && v.length > 5) marks.push(v); } catch { } } } catch { }
 const bad = []; const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p);
-  else if (/\.(js|ps1|vbs|cmd|md|html|json|xml|txt)$/i.test(e.name) && !/^runtime([\\/]|$)/.test(path.relative(OUT, p)) && !/make-share\.js$/.test(p)) { const t = fs.readFileSync(p, 'utf8');
+  else if (!/\.(png|webp|jpg|gif|ico|wasm|gz|traineddata)$/i.test(e.name) && !/^runtime([\\/]|$)/.test(path.relative(OUT, p)) && !/make-share\.js$/.test(p)) { const t = fs.readFileSync(p, 'utf8');
     if (marks.some(k => t.toLowerCase().includes(k.toLowerCase()))) bad.push(path.relative(OUT, p)); } } };
 walk(OUT);
-if (bad.length) { console.error('PERSONAL DATA FOUND, not zipping:', bad.join(', ')); process.exit(1); }
+if (bad.length) { fs.rmSync(path.join(OUT_ROOT, 'SC-Edge-MFD.zip'), { force: true }); fs.rmSync(OUT, { recursive: true, force: true }); console.error('PERSONAL DATA FOUND, not zipping:', bad.join(', ')); process.exit(1); }
 const zip = path.join(OUT_ROOT, 'SC-Edge-MFD.zip');
 fs.rmSync(zip, { force: true });
-execFileSync('powershell.exe', ['-NoProfile', '-Command', `Compress-Archive -Path '${OUT}' -DestinationPath '${zip}' -CompressionLevel Optimal`], { stdio: 'inherit' });
+execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Compress-Archive -LiteralPath $env:EB_OUT -DestinationPath $env:EB_ZIP -CompressionLevel Optimal'], { stdio: 'inherit', env: { ...process.env, EB_OUT: OUT, EB_ZIP: zip } });   // paths as data, never as part of the command
 const size = d => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0);
 console.log(`folder: ${OUT} (${(size(OUT) / 1e6).toFixed(1)} MB)\nzip:    ${zip} (${(fs.statSync(zip).size / 1e6).toFixed(1)} MB)`);

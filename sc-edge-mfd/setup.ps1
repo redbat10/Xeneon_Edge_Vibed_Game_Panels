@@ -62,12 +62,14 @@ if (-not $NoChanges) {
   if ([Environment]::GetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', 'User') -eq 'true') { Write-Host '  Already on.' }
   elseif (Q '  Turn it on now? (restart the RSI Launcher afterwards)') { [Environment]::SetEnvironmentVariable('GRPC_CLIENT_SERVER_ENABLED', 'true', 'User'); Write-Host '  On.' }
 
-  Step '6. Keyboard keys for the buttons'
+  Step '6. Keyboard keys for the buttons (optional)'
   Write-Host '  Buttons press keyboard keys in the game. Buttons whose action has no key get a spare one'
   Write-Host '  (Right Ctrl / Right Alt combos). Your own binds are backed up first; joystick binds are never touched.'
   Write-Host '  (Or import share-keys\layout_SC_Edge_MFD_exported.xml in game - but that REPLACES your keyboard binds.)'
+  Write-Host '  Since 5.0 most buttons go straight to the game and need no key. This step edits the game''s keybind file, and CIG''s'
+  Write-Host '  rules for telemetry apps say not to change game files: say no if you would rather bind the few that are left yourself.'
   if ($channels -and (Get-Process StarCitizen -ErrorAction SilentlyContinue)) { Write-Host '  Star Citizen is running: close it and run setup again for this step.' -ForegroundColor Yellow }
-  elseif ($channels -and (Q "  Add the spare keys now for $($channels -join ' and ')?")) { NodeRun tools\setup-keys.js @channels --apply }
+  elseif ($channels -and (Q "  Add the spare keys now for $($channels -join ' and ')?" 'n')) { NodeRun tools\setup-keys.js @channels --apply }
 
   Step '7. How you use the panel (all of this can be changed later: customizer > Display)'
   # start from the current settings, so running setup again (or -Auto, or Enter through the questions) keeps your choices
