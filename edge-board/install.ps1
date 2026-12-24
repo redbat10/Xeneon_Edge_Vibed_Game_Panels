@@ -118,9 +118,10 @@ if ($Mode -eq 'tiles') {
   if (-not $Auto) { Read-Host 'Press Enter to close' | Out-Null }; exit
 }
 # what's already on this PC
-$lhmExe = @((Get-Process LibreHardwareMonitor -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path),
-            (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\LibreHardwareMonitor*\LibreHardwareMonitor.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName),
-            "$env:ProgramFiles\LibreHardwareMonitor\LibreHardwareMonitor.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+# (known install places first; a copy that happens to be running from somewhere else comes last)
+$lhmExe = @((Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\LibreHardwareMonitor*\LibreHardwareMonitor.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName),
+            "$env:ProgramFiles\LibreHardwareMonitor\LibreHardwareMonitor.exe",
+            (Get-Process LibreHardwareMonitor -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path)) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 $hwExe = @((Get-Process HWiNFO64 -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path),
            "$env:ProgramFiles\HWiNFO64\HWiNFO64.EXE", "${env:ProgramFiles(x86)}\HWiNFO64\HWiNFO64.EXE") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if ($Mode -ne 'board') { $Sensors = 'none' }   # in iCUE modes iCUE shows temperatures and FPS itself
@@ -233,7 +234,9 @@ if ($wantHw) {
   if ($hwExe) {
     $admin.HwInfoExe = $hwExe; $admin.StartNow = $true; $admin.RestartScript = Join-Path $InstallDir 'tools\restart-hwinfo.ps1'
     Write-Host '  Free HWiNFO stops sharing its sensors after 12 hours; a scheduled task can start it at log-in and restart it every 11 hours.'
-    if (Ask '  Set that up?') { $admin.HwInfoAtLogin = $true }
+    # the task runs as admin: only for a copy in Program Files, which other programs can't swap for something else
+    if (-not @($env:ProgramFiles, ${env:ProgramFiles(x86)} | Where-Object { $_ -and $hwExe.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count) { Write-Host '  Your HWiNFO is not in Program Files, so no admin task is made for it: start it yourself, or install it with winget and run this again.' -ForegroundColor Yellow }
+    elseif (Ask '  Set that up?') { $admin.HwInfoAtLogin = $true }
     SetCfg $cfg.sensors 'source' 'hwinfo'; SetCfg $cfg.sensors 'fps' 'hwinfo'
   } else { Write-Host '  HWiNFO not found after install: skipped' -ForegroundColor Yellow }
 }

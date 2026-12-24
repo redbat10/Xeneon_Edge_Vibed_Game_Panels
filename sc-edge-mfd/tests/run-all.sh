@@ -30,6 +30,7 @@ run ship-mfd tests/ship-mfd-test.js
 run rs-place tests/rs-place-test.js
 run gunner-tabs tests/gunner-tabs-test.js
 run hostile-name tests/hostile-name-test.js
+run bad-files tests/bad-files-test.js
 run ocr-parse tests/ocr-parse-test.js
 run haul-custom tests/haul-custom-test.js
 run display-settings tests/display-settings-test.js

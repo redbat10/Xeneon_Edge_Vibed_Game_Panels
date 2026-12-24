@@ -51,7 +51,7 @@ const srv = http.createServer((req, res) => {
   if (req.url === '/keys') {   // what each key says (for scripts and tests)
     const lab = img => (decodeURIComponent(String(img).split(',')[1] || '').match(/<text[^>]*>([^<]*)</g) || []).map(s => s.replace(/<[^>]*>/g, '').replace(/</g, '')).join(' ');
     res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(Object.fromEntries(Object.entries(images).map(([k, v]) => [k, lab(v)])))); }
-  if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(page); }
+  if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" }); return res.end(page); }
   if (req.url === '/events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); views.add(res);
     for (const [k, img] of Object.entries(images)) res.write('data: ' + JSON.stringify({ k, img }) + '\n\n');
     req.on('close', () => { views.delete(res); if (!views.size) for (const k of held) { held.delete(k); toPlugin({ event: 'keyUp', action: 'com.redbat10.scpanel.auto', context: k, device: 'SCDECK', payload: {} }); } }); return; }   // window closed mid-press: let go

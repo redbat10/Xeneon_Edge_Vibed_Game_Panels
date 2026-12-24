@@ -152,7 +152,7 @@ async function pick(kind) {
     p.files + ' files, ' + kb(p.bytes) + ' · from <code>' + esc(p.from) + '</code>',
   ];
   if (p.runs) items.push('<span class="bad"><b>Runs a program on your PC:</b> <code>' + esc(p.runs) + '</code>. Only install this if you trust whoever made it.</span>');
-  else items.push('<span class="good">Runs no programs. Its page can only show itself and press keys in ' + esc(p.name) + '.</span>');
+  else items.push('<span class="good">Runs no programs.</span> While it is open on the board it can press any keys in <code>' + esc(p.process) + '</code>' + (p.type === 'page' ? ', also by itself' : '') + '. <b>Check that this really is the game.</b>');
   if (p.replaces) items.push('<span class="warn">Replaces the installed ' + esc(p.replaces) + '</span>');
   box.innerHTML = '<div class="big">Install this game panel?</div><ul>' + items.map(i => '<li>' + i + '</li>').join('') + '</ul>' +
     (p.problems.length ? '<p class="bad">Can\'t install, the pack has problems:<br>' + p.problems.map(esc).join('<br>') + '</p>' : '') +

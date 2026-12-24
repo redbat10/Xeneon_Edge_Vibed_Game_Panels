@@ -53,7 +53,7 @@ function say(t) { $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeou
   const btns = (g.panel && g.panel.buttons) || [], cols = (g.panel && g.panel.columns) || 6;
   if (!btns.length) { $('groups').innerHTML = '<div id="empty">No buttons yet.<br>Add some with Customize on this game\'s card.</div>'; }
   // buttons with a group name get their own box; the rest share one box
-  const groups = []; const byName = {};
+  const groups = []; const byName = Object.create(null);
   for (const b of btns) { const n = b.group || ''; if (!byName[n]) { byName[n] = { name: n, list: [] }; groups.push(byName[n]); } byName[n].list.push(b); }
   const total = btns.length || 1;
   for (const gr of groups) {

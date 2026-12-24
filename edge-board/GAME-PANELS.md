@@ -147,3 +147,11 @@ Give it this file and something like:
 > in a corner. Make every button at least 120x90 px so it's easy to hit with a finger.
 
 Then install the folder with **Install from a folder…** and try it.
+
+## What the board refuses
+
+- Key combos Windows acts on itself: Alt+Tab, Alt+Escape, Alt+Space, Ctrl+Escape, Ctrl+Shift+Escape, and the Windows key.
+- Keys from a panel that isn't the one open on the board, or while its game isn't the window in front.
+- Panels for programs that aren't games (terminals, browsers, chat, mail, office, password managers, Windows itself).
+- Leaving the panel's own files: no websites, and page and button panels can't start companion apps.
+- The `exe` path from the maker's PC: it's left out when a panel is installed.

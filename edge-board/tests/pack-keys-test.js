@@ -27,6 +27,7 @@ let fails = 0; const ok = (n, c, x = '') => { if (!c) fails++; console.log((c ? 
   ok('pack port cannot use board actions', (await req(29452, 'POST', '/api/act', { act: 'launch', arg: 'Files' }, { 'x-pack': '1' })).code === 404);
   ok('pack page cannot read files outside its folder', (await req(29452, 'GET', '/keytest/..%2f..%2fconfig.json')).code === 404);
   ok('Windows key refused', (await req(29452, 'POST', '/keytest/api/press', { keys: 'MetaLeft+KeyD' }, { 'x-pack': '1' })).code === 400);
+  await req(29450, 'GET', '/api/state?page=game:keytest', null, { 'x-eb': '1' });   // keys only while the panel is the open page
   let r = await req(29452, 'POST', '/keytest/api/press', { keys: 'KeyM' }, { 'x-pack': '1' });
   ok('no key sent while the game is not in front', r.json && !r.json.ok && r.json.why === 'game not in front', 'front was ' + (r.json && r.json.front));
   // the stand-in game comes to the front

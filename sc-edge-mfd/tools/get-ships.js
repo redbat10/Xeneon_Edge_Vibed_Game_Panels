@@ -17,8 +17,9 @@ function check(buf) {
   return 'not an image';
 }
 async function get(url, tries = 3) {
+  if (!/^https:\/\/([a-z0-9-]+\.)*fleetyards\.net\//i.test(url)) throw new Error('not a FleetYards address');   // never anywhere else, whatever their list says
   for (let i = 0; ; i++) {
-    try { const r = await fetch(url, { headers: { 'user-agent': 'sc-edge-mfd (personal fan tool)' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
+    try { const r = await fetch(url, { headers: { 'user-agent': 'sc-edge-mfd (personal fan tool)' }, signal: AbortSignal.timeout(30000) }); if (!/^https:\/\/([a-z0-9-]+\.)*fleetyards\.net\//i.test(r.url)) throw new Error('sent on to another site'); if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
     catch (e) { if (i + 1 >= tries) throw e; await wait(2000 * (i + 1)); }
   }
 }
@@ -27,21 +28,21 @@ async function get(url, tries = 3) {
   const idxFile = path.join(DIR, 'index.json');
   const index = fs.existsSync(idxFile) ? JSON.parse(fs.readFileSync(idxFile, 'utf8')) : {};
   let models = [], page = 1, pages = 1;
-  do { const j = await (await get(`${API}?perPage=240&page=${page}`)).json(); models.push(...j.items); pages = j.meta.pagination.totalPages; page++; } while (page <= pages);
+  do { const j = await (await get(`${API}?perPage=240&page=${page}`)).json(); models.push(...j.items); pages = j.meta.pagination.totalPages; page++; } while (page <= pages && page <= 20);
   console.log('ships listed:', models.length);
   let got = 0, skipped = 0, bytes = 0; const bad = [];
   for (const m of models) {
     const id = String(m.scIdentifier || '').toLowerCase();
     if (!/^[a-z0-9_]+$/.test(id)) { bad.push((m.slug || '?') + ' (no game id)'); continue; }
     if (only.length && !only.includes(id)) continue;
-    const entry = { name: m.name, maker: m.manufacturer && m.manufacturer.code, slug: m.slug };
+    const plain = (x, n) => String(x || '').replace(/[<>"`]/g, '').slice(0, n), entry = { name: plain(m.name, 80), maker: plain(m.manufacturer && m.manufacturer.code, 20), slug: plain(m.slug, 80) };
     for (const [view, key] of [['top', 'topView'], ['side', 'portView']]) {
       const md = m.media && m.media[key], url = md && (md.mediumUrl || md.smallUrl);
       if (!url) continue;
       const file = `${id}-${view}.webp`, full = path.join(DIR, file);
       if (fs.existsSync(full)) { entry[view] = file; skipped++; continue; }
       try {
-        const buf = Buffer.from(await (await get(url)).arrayBuffer()), kind = check(buf);
+        const res = await get(url); if (Number(res.headers.get('content-length')) > 2e6) throw new Error('too big'); const buf = Buffer.from(await res.arrayBuffer()), kind = check(buf);
         if (kind !== 'webp') throw new Error(kind);
         fs.writeFileSync(full + '.tmp', buf); fs.renameSync(full + '.tmp', full); entry[view] = file; got++; bytes += buf.length;
       } catch (e) { bad.push(`${id} ${view} (${e.message})`); }

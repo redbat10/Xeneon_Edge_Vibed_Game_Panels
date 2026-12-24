@@ -47,12 +47,12 @@ Sub StartBridge()
 End Sub
 
 If where_ = "window-shortcut" Then
-  If Not Running("panel-window.ps1") Then sh.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\panel-window.ps1"" -Shortcut", 0, False
+  If Not Running("panel-window.ps1") Then sh.Run "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\panel-window.ps1"" -Shortcut", 0, False
 ElseIf where_ = "monitor" Then
   If arg = "/game" And start_ <> "withGame" Then StartBridge: WScript.Quit   ' you start the window yourself (own shortcut / by hand); Stream Deck keys still work
-  If Not Running("panel-window.ps1") Then sh.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\panel-window.ps1""", 0, False
+  If Not Running("panel-window.ps1") Then sh.Run "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\panel-window.ps1""", 0, False
 ElseIf where_ = "none" Then
   StartBridge
 Else
-  If Not Running("mfd-host.ps1") Then sh.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\mfd-host.ps1"" -PinDiscord", 0, False   ' Discord only moves if that is switched on in the customizer
+  If Not Running("mfd-host.ps1") Then sh.Run "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\mfd-host.ps1"" -PinDiscord", 0, False   ' Discord only moves if that is switched on in the customizer
 End If

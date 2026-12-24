@@ -304,7 +304,7 @@ $fg0 = [PW.Fg]::GetForegroundWindow()
 # reuse a running panel Chrome only if it shows this window's own page (?win=1) and no Edge host was just closed (its Chrome went with it)
 $cdpUp = $false; if (-not $hostKilled) { try { $pages = Invoke-RestMethod "http://127.0.0.1:$CdpPort/json" -TimeoutSec 2; $cdpUp = [bool]($pages | Where-Object { $_.type -eq 'page' -and $_.url -like "$base/?win=1*" }) } catch {} }
 if (-not $cdpUp) {
-  Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*--user-data-dir=*\cache\chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep 1
   $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
              "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -361,4 +361,4 @@ $t.Start()
 if ($script:lost -and ((Get-Date) - $began).TotalSeconds -gt 60) {
   Start-Process powershell.exe -WindowStyle Hidden -ArgumentList ("-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$here\panel-window.ps1`"" + $(if ($Shortcut) { ' -Shortcut' } else { '' })); exit }
 # closing the window closes its Chrome too (the bridge keeps running for Stream Deck keys)
-Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*--user-data-dir=*\cache\chrome-mfd*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

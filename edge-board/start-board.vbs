@@ -11,4 +11,4 @@ For Each p In wmi.ExecQuery("SELECT CommandLine FROM Win32_Process WHERE Name='p
     If InStr(1, p.CommandLine, here & "\host.ps1", vbTextCompare) > 0 Then running = True   ' this copy's host (by its folder)
   End If
 Next
-If Not running Then sh.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\host.ps1""", 0, False
+If Not running Then sh.Run "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\host.ps1""", 0, False

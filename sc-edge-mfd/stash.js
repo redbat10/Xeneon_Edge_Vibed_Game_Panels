@@ -29,7 +29,7 @@ function load(file, log = () => { }) {
     const d = Object.assign(fresh(), j);   // a hand-edited or half-synced file must not kill the page
     if (!['orders', 'stock', 'wanted', 'crafts'].every(k => Array.isArray(d[k])) || !d.sales || typeof d.sales !== 'object' || Array.isArray(d.sales)) throw new Error('damaged lists');
     const row = x => x && typeof x === 'object'; for (const s of d.stock) if (row(s)) { s.name = String(s.name || '?'); s.station = String(s.station || 'Unknown'); s.t = String(s.t || new Date().toISOString()); s.scu = Number(s.scu) || 0; }
-    d.stock = d.stock.filter(row); d.orders = d.orders.filter(o => row(o) && !isNaN(Date.parse(o.start)) && Number.isFinite(o.mins)); d.crafts = d.crafts.filter(c => row(c) && Array.isArray(c.used));   // hand-edited lines
+    d.stock = d.stock.filter(row); d.orders = d.orders.filter(o => row(o) && !isNaN(Date.parse(o.start)) && Number.isFinite(o.mins) && Math.abs(o.mins) < 1e6); d.crafts = d.crafts.filter(c => row(c) && Array.isArray(c.used));   // hand-edited lines
     D = d; }
   catch (e) {   // a damaged file is kept aside (never overwritten) and the page starts empty
     const bad = FILE + '.damaged-' + Date.now(); try { fs.renameSync(FILE, bad); } catch { }

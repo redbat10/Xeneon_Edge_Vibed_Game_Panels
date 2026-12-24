@@ -9,7 +9,7 @@ const SC = require('../scdir').find();   // found automatically
 const BLOCKED = new Set(['v_self_destruct', 'v_eject', 'v_emergency_exit']);
 const apply = process.argv.includes('--apply');
 const chans = process.argv.slice(2).filter(a => !a.startsWith('--'));
-if (/StarCitizen\.exe/i.test(execFileSync('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { encoding: 'utf8' }))) {
+if (/StarCitizen\.exe/i.test(execFileSync(require('path').join(process.env.SystemRoot || 'C:\Windows', 'System32', 'tasklist.exe'), ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { encoding: 'utf8' }))) {
   console.error('Star Citizen is running: close it first.'); process.exit(1);
 }
 // every action on the panel as customised (custom.json), or the default layout

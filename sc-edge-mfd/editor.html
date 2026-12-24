@@ -112,7 +112,7 @@ const H = (u, o = {}) => fetch(u, { ...o, headers: { 'x-mfd': '1', 'content-type
 // ---------- load ----------
 async function load() {
   const [m, icons] = await Promise.all([fetch('/api/custom').then(r => r.json()), fetch('/icons.json').then(r => r.json())]);
-  SVGI = icons; resolveAliases();
+  SVGI = cleanIcons(icons); resolveAliases();
   META = m; GRID = m.grid; C = strip(m.custom); SAVED = JSON.stringify(C);
   page = (C.pages.find(p => !p.hidden) || C.pages[0]).id;
   $('prevTheme').innerHTML = Object.keys(THEMES).map(k => `<option value="${k}">${k === 'DEFAULT' ? 'Default (on foot)' : (THEMES[k].name || k)}</option>`).join('');

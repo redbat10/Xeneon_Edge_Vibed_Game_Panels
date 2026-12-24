@@ -13,8 +13,8 @@ function tickClock() {
   let h = d.getHours(); const ampm = h >= 12 ? 'PM' : 'AM';
   if (!h24) h = h % 12 || 12;
   $('clock').firstChild.nodeValue = (h24 ? String(h).padStart(2, '0') : h) + ':' + String(d.getMinutes()).padStart(2, '0');
-  $('secs').textContent = ':' + String(d.getSeconds()).padStart(2, '0');
-  $('ampm').textContent = h24 ? '' : ampm;
+  txt($('secs'), ':' + String(d.getSeconds()).padStart(2, '0'));
+  txt($('ampm'), h24 ? '' : ampm);
   if (d.getDate() !== clockDay) {   // the date parts only change at midnight
     clockDay = d.getDate();
     $('dow').textContent = d.toLocaleDateString('en-US', { weekday: 'long' });
@@ -23,6 +23,8 @@ function tickClock() {
   }
 }
 let clockDay = -1;
+// only touch what changed: every rewrite makes the browser work the whole page out again
+function txt(el, v) { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } }
 setInterval(tickClock, 1000); tickClock();
 
 // ---- size: the board is drawn for a screen 720 px tall (XENEON EDGE) and scaled to yours; game panels scale themselves
@@ -78,7 +80,7 @@ function buildLaunchers(list) {
 
 // ---- live data
 const fmt = (v, s = '') => (v === null || v === undefined || isNaN(v)) ? '--' : Math.round(v) + s;
-function bar(id, pct, hot) { const e = $(id); e.style.width = Math.max(0, Math.min(100, pct || 0)) + '%'; e.classList.toggle('hot', !!hot); }
+function bar(id, pct, hot) { const e = $(id), v = 'scaleX(' + Math.round(Math.max(0, Math.min(100, pct || 0))) / 100 + ')'; if (e._v !== v) { e._v = v; e.style.transform = v; } e.classList.toggle('hot', !!hot); }
 function update(d) {
   LAST = d; appsToPanel(d.apps); appStrip(d.apps); sensorsToPanel(d.sensors);
   applyConf(d.conf, d.docked);
@@ -86,41 +88,41 @@ function update(d) {
   if (s.cpu) {
     // no CPU temperature without a sensor reader: show the load as the big number instead of "--"
     const t = s.cpu.temp;
-    $('cpu-temp').textContent = t == null ? fmt(s.cpu.load) : fmt(t);
-    $('cpu-temp').nextElementSibling.textContent = t == null ? '% load' : '°C';
-    $('cpu-load').textContent = fmt(s.cpu.load, '%');
-    $('cpu-ccd').textContent = s.cpu.ccd1 == null ? 'n/a' : fmt(s.cpu.ccd1, '°') + ' / ' + fmt(s.cpu.ccd2, '°');
+    txt($('cpu-temp'), t == null ? fmt(s.cpu.load) : fmt(t));
+    txt($('cpu-temp').nextElementSibling, t == null ? '% load' : '°C');
+    txt($('cpu-load'), fmt(s.cpu.load, '%'));
+    txt($('cpu-ccd'), s.cpu.ccd1 == null ? 'n/a' : fmt(s.cpu.ccd1, '°') + ' / ' + fmt(s.cpu.ccd2, '°'));
     bar('cpu-bar', s.cpu.load, t >= 90);
   }
   if (s.gpu && s.gpu.temp != null) {
-    $('gpu-temp').textContent = fmt(s.gpu.temp); $('gpu-load').textContent = fmt(s.gpu.load, '%');
-    $('gpu-vram').textContent = (s.gpu.vram_used / 1024).toFixed(1) + ' / ' + Math.round(s.gpu.vram_total / 1024) + ' GB';
-    $('gpu-pwr').textContent = fmt(s.gpu.power, ' W') + ' / ' + fmt(s.gpu.fan, '%');
+    txt($('gpu-temp'), fmt(s.gpu.temp)); txt($('gpu-load'), fmt(s.gpu.load, '%'));
+    txt($('gpu-vram'), (s.gpu.vram_used / 1024).toFixed(1) + ' / ' + Math.round(s.gpu.vram_total / 1024) + ' GB');
+    txt($('gpu-pwr'), fmt(s.gpu.power, ' W') + ' / ' + fmt(s.gpu.fan, '%'));
     bar('gpu-bar', s.gpu.load, s.gpu.temp >= 83);
   } else {   // reader closed / stopped sharing: don't leave the last reading up as if it were live
-    for (const k of ['gpu-temp', 'gpu-load', 'gpu-vram', 'gpu-pwr']) $(k).textContent = '--';
+    for (const k of ['gpu-temp', 'gpu-load', 'gpu-vram', 'gpu-pwr']) txt($(k), '--');
     bar('gpu-bar', 0, false);
   }
   if (s.ram && s.ram.total) {
-    $('ram-used').textContent = s.ram.used.toFixed(1) + ' / ' + Math.round(s.ram.total) + ' GB';
-    $('ram-temp').textContent = s.ram.temp == null ? 'n/a' : fmt(s.ram.temp, '°C');
+    txt($('ram-used'), s.ram.used.toFixed(1) + ' / ' + Math.round(s.ram.total) + ' GB');
+    txt($('ram-temp'), s.ram.temp == null ? 'n/a' : fmt(s.ram.temp, '°C'));
     bar('ram-bar', 100 * s.ram.used / s.ram.total, false);
-  } else { $('ram-used').textContent = '--'; $('ram-temp').textContent = '--'; bar('ram-bar', 0, false); }
-  $('nvme-temp').textContent = s.nvme == null ? 'n/a' : fmt(s.nvme, '°C');
+  } else { txt($('ram-used'), '--'); txt($('ram-temp'), '--'); bar('ram-bar', 0, false); }
+  txt($('nvme-temp'), s.nvme == null ? 'n/a' : fmt(s.nvme, '°C'));
   const f = d.fps || {};   // FPS only while a game runs (PresentMon or HWiNFO)
   $('fps').classList.toggle('hidden', f.value == null || (CONF.widgets && CONF.widgets.fps === false));
-  if (f.value != null) $('fps-v').textContent = f.value;
+  if (f.value != null) txt($('fps-v'), f.value);
   showAudio(d.audio || {});
   showWeather(d.weather);
   games(d.games || {});
 }
 function showAudio(a) {
-  $('vol-pct').textContent = a.muted ? 'Muted' : (a.volume == null ? '--' : a.volume + '%');
+  txt($('vol-pct'), a.muted ? 'Muted' : (a.volume == null ? '--' : a.volume + '%'));
   const mute = $('btn-mute'); mute.classList.toggle('alert', !!a.muted);
   icon(mute.querySelector('.ico'), a.muted ? 'volmute' : 'vol');
   const mic = $('btn-mic'); mic.classList.toggle('alert', !!a.mic_muted); mic.classList.toggle('off', a.mic_muted == null);
   icon(mic.querySelector('.ico'), a.mic_muted ? 'micoff' : 'mic');
-  $('mic-lbl').textContent = a.mic_muted == null ? 'No mic' : a.mic_muted ? 'Mic off' : 'Mic on';
+  txt($('mic-lbl'), a.mic_muted == null ? 'No mic' : a.mic_muted ? 'Mic off' : 'Mic on');
 }
 let wxShown = '';
 function showWeather(w) {
@@ -257,22 +259,26 @@ poll();
 // ---------- companion apps: the game panel in the frame may ask to dock an app YOU set up in settings
 // Messages only count from the game panel frame. Panels can't add apps or start anything else.
 let appsSent = '';
+// where the open panel comes from: anything else that ends up in that frame is not listened to and told nothing
+function frameOrigin() { try { return new URL($('game-frame').src).origin; } catch { return 'null'; } }
+const mayAskApps = () => { const g = (LAST && LAST.games || {})[$('game-frame').dataset.game]; return !!g && g.type === 'url'; };   // panels with their own program (like Star Citizen's); a shared page or button panel may not start apps
 function appsToPanel(apps, force) {
   const f = $('game-frame'), j = JSON.stringify(apps || {}); if (!f || !f.contentWindow || (!force && j === appsSent)) return;
-  appsSent = j; f.contentWindow.postMessage({ type: 'eb-apps', apps: apps || {} }, '*');
+  appsSent = j; f.contentWindow.postMessage({ type: 'eb-apps', apps: apps || {} }, frameOrigin());
 }
 window.addEventListener('message', async e => {
-  const f = $('game-frame'); if (!f || e.source !== f.contentWindow || !e.data || typeof e.data !== 'object') return;
+  const f = $('game-frame'); if (!f || e.source !== f.contentWindow || e.origin !== frameOrigin() || !e.data || typeof e.data !== 'object') return;
   if (e.data.type === 'eb-discord-home') {   // the panel wants the space Discord is docked in: only ever sends Discord back, never docks it
     if (!LAST || !LAST.docked) return;
     const r = await send('discord_home');
     if (r && 'docked' in r) { LAST.docked = r.docked; applyConf(LAST.conf, r.docked); }
     return;
   }
+  if (!mayAskApps()) return;
   if (e.data.type === 'eb-apps?') return appsToPanel(LAST && LAST.apps, true);
   if (e.data.type === 'eb-app' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(e.data.id || ''))) {
     const r = await send('app', { id: e.data.id, do: ['dock', 'undock', 'toggle'].includes(e.data.do) ? e.data.do : 'toggle' });
-    f.contentWindow.postMessage({ type: 'eb-app-result', id: e.data.id, result: r }, '*');
+    f.contentWindow.postMessage({ type: 'eb-app-result', id: e.data.id, result: r }, frameOrigin());
     const st = await send('apps'); if (st && st.apps) { if (LAST) LAST.apps = st.apps; appsToPanel(st.apps, true); }
   }
 });
@@ -284,7 +290,7 @@ function sensorsToPanel(s) {
   const msg = { type: 'eb-sensors', cpu: s.cpu ? s.cpu.temp : null, gpu: s.gpu ? s.gpu.temp : null,
     cpuW: cw ?? null, gpuW: gw ?? null, totalW: cw != null && gw != null ? cw + gw : null };
   const k = JSON.stringify(msg); if (k === sensorsSent && f === sensorsFrame) return;   // only when a value changed
-  sensorsSent = k; sensorsFrame = f; f.contentWindow.postMessage(msg, '*');
+  sensorsSent = k; sensorsFrame = f; f.contentWindow.postMessage(msg, frameOrigin());
 }
 let sensorsSent = '', sensorsFrame = null;
 // a companion app docked across most of the Edge: the board is only a slim strip, so it shows a big Back button + the clock

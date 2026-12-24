@@ -18,8 +18,8 @@ const gi = ['delapouite/lungs', 'lorc/gas-mask', 'zeromancer/heart-plus', 'sbed/
   let ok = 0, bad = [];
   for (const [name, url, artist] of [...sc, ...brands, ...gi]) {
     try {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status); if (Number(r.headers.get('content-length')) > 1e6) throw new Error('too big');
       const t = await r.text();
       if (t.length > 200000 || !/<svg[\s>]/i.test(t)) throw new Error('not a small svg');
       fs.writeFileSync(path.join(RAW, name + '.svg'), t); ok++;

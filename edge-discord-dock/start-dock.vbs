@@ -9,4 +9,4 @@ For Each p In GetObject("winmgmts:\\.\root\cimv2").ExecQuery("SELECT CommandLine
     If InStr(1, p.CommandLine, here & "\dock.ps1", vbTextCompare) > 0 Then running = True   ' this copy only
   End If
 Next
-If Not running Then sh.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\dock.ps1""", 0, False
+If Not running Then sh.Run "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ & here & "\dock.ps1""", 0, False

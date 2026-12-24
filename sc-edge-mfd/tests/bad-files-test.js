@@ -1,0 +1,16 @@
+// Damaged or tampered files next to the panel can't run code or hang it.  node tests/bad-files-test.js
+const fs = require('fs'), path = require('path'), vm = require('vm'), ROOT = path.join(__dirname, '..');
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; }, read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const lift = (src, name) => { const i = src.indexOf('function ' + name + '('); let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && !--d) break; } return src.slice(i, j + 1); };
+const mfd = read('mfd.html'), gt = mfd.slice(mfd.indexOf('const gameText ='), mfd.indexOf(';\n', mfd.indexOf('const gameText =')) + 1 || undefined).split(/\r?\n\/\//)[0];
+const box = vm.createContext({}); vm.runInContext(gt.replace('const gameText', 'var gameText') + '\n' + lift(read('shared.js'), 'cleanIcons') + '\n' + lift(mfd, 'cleanShips'), box);
+const X = '<img src=x onerror=alert(1)>', ships = box.cleanShips({ argo_mole: { name: 'MOLE' + X, top: 'argo_mole-top.webp', side: 'x" onerror="alert(1)' }, ['a' + X]: { name: 'x' }, bad: null });
+ok(!/[<>"]/.test(JSON.stringify(Object.values(ships.argo_mole))  .replace(/"/g, '')) && ships.argo_mole.top === 'argo_mole-top.webp' && !ships.argo_mole.side && Object.keys(ships).length === 1, 'ship list: names are text, only real picture names count');
+const I = d => ({ vb: '0 0 24 24', d }), bad = { a: I(X), b: I('<path d="M0 0" onload="alert(1)"/>'), c: I('<path d="M0 0"/><script>1</script>'), d: { vb: '0 0 24 24" onload="x', d: '<path d="M0 0"/>' }, e: I('<use href="http://x"/>'), f: I('"><img src=x>'), g: I('<path d="M0 0" fill="url(http://x)"/>') };
+ok(!Object.keys(box.cleanIcons(bad)).length, 'icons: code, links and broken shapes are left out');
+for (const f of ['icons/icons.json']) if (fs.existsSync(path.join(ROOT, f))) { const j = JSON.parse(read(f)), n = Object.keys(j).length, k = Object.keys(box.cleanIcons(j)).length; ok(n === k && n > 20, `every real icon still shows (${k} of ${n})`); }
+const { parseCryXml } = require('../cryxml'), b = Buffer.alloc(200); b.write('CryXmlB\0'); const w = (o, v) => b.writeUInt32LE(v, o); w(12, 44); w(16, 1); w(20, 80); w(28, 80); w(36, 100); b.writeUInt16LE(1, 44 + 10); w(44 + 20, 0); w(80, 0);   // one node that is its own child
+const t = Date.now(); let e = ''; try { parseCryXml(b); } catch (x) { e = x.message; } ok(/damaged/.test(e) && Date.now() - t < 1000, 'a keybind file that goes round in circles is refused'); w(16, 4e9); e = ''; try { parseCryXml(b); } catch (x) { e = x.message; } ok(/damaged/.test(e), 'so is one that claims 4 billion entries');
+const st = require('../stash'), f = path.join(require('os').tmpdir(), 'stash-bad-' + process.pid + '.json'); fs.writeFileSync(f, JSON.stringify({ v: 1, orders: [{ id: 'a', state: 'running', start: new Date().toISOString(), mins: 1e300, station: 'x', items: [] }], stock: [], wanted: [], crafts: [], sales: {} }));
+if (st.load) { st.load(f); let fine = true; try { const o = (st.state || st.view || (() => ({})))([], []); fine = !!o; } catch (x) { fine = false; e = x.message; } ok(fine, 'a stash order that never ends does not stop the page' + (fine ? '' : ': ' + e)); } fs.rmSync(f, { force: true });
+console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

@@ -2,6 +2,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+// Windows' own programs by full path: a file with the same name in the current folder can't run instead
+const WIN = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), WINEXE = { powershell: path.join(WIN, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), tasklist: path.join(WIN, 'tasklist.exe'), rundll32: path.join(WIN, 'rundll32.exe'), wscript: path.join(WIN, 'wscript.exe'), explorer: path.join(WIN, '..', 'explorer.exe') };
 const { spawn } = require('child_process');
 const p4k = require('./p4k');
 const { parseCryXml, parseTextXml } = require('./cryxml');
@@ -231,7 +233,7 @@ class KeySender {
   constructor(log) {
     this.log = log; this.ready = false; this.dead = false; this.waiters = new Map(); this.asked = 0; this.held = new Set(); this.target = ''; this.readyAt = 0; this.diedAt = 0;   // held: what is down right now, so a new helper can let go of it if this one dies
     const enc = Buffer.from(PS_LOOP, 'utf16le').toString('base64');
-    this.ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.ps = spawn(WINEXE.powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '';
     this.ps.stdout.on('data', d => {
       buf += d; let i;

@@ -10,7 +10,7 @@ const rel = 'user\\client\\0\\Profiles\\default\\actionmaps.xml';
 const liveF = path.join(SC, 'LIVE', rel), ptuF = path.join(SC, 'PTU', rel);
 const apply = process.argv.includes('--apply');
 
-const running = execFileSync('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { encoding: 'utf8' });
+const running = execFileSync(require('path').join(process.env.SystemRoot || 'C:\Windows', 'System32', 'tasklist.exe'), ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { encoding: 'utf8' });
 if (/StarCitizen\.exe/i.test(running)) { console.error('Star Citizen is running. Close it first (it rewrites keybinds on exit).'); process.exit(1); }
 
 const live = fs.readFileSync(liveF, 'utf8'), ptu = fs.readFileSync(ptuF, 'utf8');

@@ -130,7 +130,7 @@ public class EdgeBoardHost : Form {
       Thread.Sleep(400); AutomationElement b = null; var root = AutomationElement.FromHandle(d);
       for (int i = 0; i < 6 && b == null; i++) {
         foreach (AutomationElement e in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)))
-          if ((e.Current.Name ?? "").Contains("Member List")) { b = e; break; }
+          { var nm = (e.Current.Name ?? "").Trim(); if (nm == "Hide Member List" || nm == "Show Member List") { b = e; break; } }   // exactly Discord's own button, not a message button that mentions it
         if (b == null) Thread.Sleep(500); }
       if (b == null) return;   // Discord changed its layout (or no channel open): just skip
       string n = b.Current.Name;

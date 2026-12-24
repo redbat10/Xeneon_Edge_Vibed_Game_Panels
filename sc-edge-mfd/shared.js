@@ -105,6 +105,16 @@ const ICON = {
 };
 // Star Citizen / game-icons artwork (icons/icons.json, cleaned to plain shapes) drawn in the theme colour.
 let SVGI = {};
+// icons.json is drawn into the page: only plain shapes get in, whatever someone put in that file
+function cleanIcons(j) {
+  const o = Object.create(null), TAG = /<\/?([a-z]+)((?:\s+[a-z][a-z-]*="[^"<>&]*")*)\s*\/?>/gi, OKT = /^(g|path|circle|ellipse|rect|line|polyline|polygon)$/i;
+  for (const [k, i] of Object.entries(j || {})) {
+    if (!i || typeof i.d !== 'string' || !/^[-+0-9.eE,\s]{1,80}$/.test(String(i.vb))) continue;
+    let ok = !/[<>]/.test(i.d.replace(TAG, (m, t, a) => { if (!OKT.test(t) || /\s(on[a-z]*|href|style|src)=|url\(|javascript:/i.test(a)) return '<'; return ''; }));
+    if (ok) o[k] = { ...i, vb: String(i.vb), d: i.d };
+  }
+  return o;
+}
 // our button icon names -> artwork. A name in OFF gets the same artwork, dimmed, with a slash through it.
 // game UI icon by short name: g-common-icon_common_<n> or g-common-<n>
 const G = n => SVGI['g-common-icon_common_' + n] ? 'g-common-icon_common_' + n : SVGI['g-common-' + n] ? 'g-common-' + n : SVGI['g-' + n] ? 'g-' + n : n;

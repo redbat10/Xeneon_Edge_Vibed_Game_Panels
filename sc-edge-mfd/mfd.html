@@ -299,7 +299,7 @@
 <script src="/deck-relay.js" defer></script>
 <script>
 'use strict';
-fetch('/icons.json').then(r => r.json()).then(j => { SVGI = j; resolveAliases(); renderRail(); renderPage(); }).catch(() => { });
+fetch('/icons.json').then(r => r.json()).then(j => { SVGI = cleanIcons(j); resolveAliases(); renderRail(); renderPage(); }).catch(() => { });
 
 // ---------------- state ----------------
 let LAYOUT = [], S = {}, page = 'flight', manualUntil = 0, layoutVersion = -1;
@@ -475,7 +475,11 @@ function renderShipLive() {
 }
 // ---- ship pictures (icons/ships, from FleetYards.net) ----
 let SHIPS = {};
-fetch('/ships/index.json').then(r => r.json()).then(j => { SHIPS = j; if (page === 'ship') renderPage(); }).catch(() => { });
+// the list is a downloaded file: names as plain text, pictures only by their own file name
+function cleanShips(j) { const o = Object.create(null), f = x => typeof x === 'string' && /^[a-z0-9_]+-(top|side)\.webp$/.test(x) ? x : undefined;
+  for (const [k, s] of Object.entries(j || {})) if (/^[a-z0-9_]+$/.test(k) && s && typeof s === 'object') o[k] = { name: gameText(String(s.name || '').slice(0, 80)), maker: gameText(String(s.maker || '').slice(0, 20)), slug: gameText(String(s.slug || '').slice(0, 80)), top: f(s.top), side: f(s.side) };
+  return o; }
+fetch('/ships/index.json').then(r => r.json()).then(j => { SHIPS = cleanShips(j); if (page === 'ship') renderPage(); }).catch(() => { });
 // game model id, e.g. ARGO_MOLE_967307580957 -> argo_mole. Uses the model (class) name first, so renamed ships still match.
 function shipId(v) {
   for (const raw of [v.class_name, v.entity_class, v.name]) {
@@ -567,7 +571,8 @@ function wire(el, b) {
     if (timer) { clearTimeout(timer); timer = null; } if (b.hold && b.route !== 'none') send(b.a, 'up'); };
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('pointerdown', async e => {
-    e.preventDefault(); down = true; el.classList.add('down'); PRESSED.add(cancel);
+    e.preventDefault(); if (down) cancel();   // a second finger: the first press (and its hold-to-confirm) ends here
+    down = true; el.classList.add('down'); PRESSED.add(cancel);
     try { el.setPointerCapture(e.pointerId); } catch { }   // the lift comes to this button even if the finger rolled off it
     if (b.route === 'none') { toast('No key for ' + b.label + (opt('setupKeys') ? ' yet: tap SET UP KEYS (game closed)' : ': give it a key in the game')); return; }
     if (b.hold) { const r = await send(b.a, 'down'); if (!r.ok) flash(el, r); return; }
@@ -715,7 +720,7 @@ function mineGo(v) { mineView = v; manualUntil = Date.now() + 120000; renderPage
 function renderMineView() {
   const loc = (S.actor && S.actor.state && S.actor.state.location && S.actor.state.location.hierarchy || []).map(x => x.display_name);
   const pl = minePlace(loc), here = new Set(pl ? ['ship', 'roc', 'fps'].flatMap(k => (pl.p[k] || []).map(x => x.ore)) : []);
-  const src = MINE && !MINE.missing ? `Data: game ${esc(MINE.version)} · Star Citizen Wiki · fetched ${String(MINE.fetched || '').slice(0, 10)}` : 'No mining data yet';
+  const src = MINE && !MINE.missing ? `Data: game ${esc(MINE.version)} · Star Citizen Wiki · fetched ${esc(String(MINE.fetched || '').slice(0, 10))}` : 'No mining data yet';
   const top = `<div class="top"><div class="btn back" data-mine="back"><i class="ico">${icon('prev')}</i><span class="lbl">Back</span></div>
     <div class="btn" data-mine="update"><i class="ico">${icon('swap')}</i><span class="lbl">${mineBusy ? 'Updating…' : 'Update data'}</span></div>${opt('showLocation') ? `<div class="btn" data-mine="here"><i class="ico">${icon('pin')}</i><span class="lbl">My position</span></div>` : ''}<div class="src">${src}</div></div>`;
   let h = '';
@@ -727,7 +732,7 @@ function renderMineView() {
     const ship = MINE && MINE.ores ? MINE.ores.filter(o => o.kind === 'ship') : [];
     const half = Math.ceil(ship.length / 2), th = `<tr><th>ORE</th>${N.map(n => `<th>×${n}</th>`).join('')}</tr>`;
     const grp = k => MINE && MINE.ores ? MINE.ores.filter(o => o.kind === k) : [];
-    const small = (k, t) => { const g = grp(k); if (!g.length) return ''; const s0 = g[0].sig;
+    const small = (k, t) => { const g = grp(k); if (!g.length) return ''; const s0 = Number(g[0].sig) || 0;
       const top = Math.max(...g.map(maxOf)), low = Math.min(...g.map(o => o.min || 1));
       return `<div class="gems"><b>${t} ×1 = ${s0}</b> · ${g.map(o => `<span class="${here.has(o.name) ? 't-L' : ''}">${esc(o.name)}${known ? ' (up to ' + maxOf(o) + ')' : ''}</span>`).join(', ')}<div class="gn">${Array.from({ length: Math.min(top, 30) }, (_, i) => i + 1).map(n => `<span class="${n < low ? 'few' : ''}"><i>×${n}</i>${s0 * n}</span>`).join('')}</div></div>`; };
     h = `<div class="mview mine">${top}<div class="rscols"><div><table class="rstab">${th}${rows(ship.slice(0, half))}</table></div>
@@ -1561,13 +1566,13 @@ async function openSetup() {
   const plan = r.plan || [];
   $('modalBody').innerHTML = plan.length
     ? `<p>${plan.length} panel buttons have no keyboard key in Star Citizen. This gives each one a spare key combo (Right Ctrl / Right Alt + numpad or F-keys) that nothing else uses. Your own binds are not touched, and your keybind file is backed up first.<br><b>Star Citizen must be closed.</b><br>This is your choice: it edits the game's keybind file (actionmaps.xml), and CIG's rules for telemetry apps say not to change game files. You can also bind these yourself in the game, or leave them.</p>
-       <div class="list">${plan.map(p => `<div>${p.action} → ${p.kb.toUpperCase()}</div>`).join('')}</div>
+       <div class="list">${plan.map(p => `<div>${esc(p.action)} → ${esc(p.kb.toUpperCase())}</div>`).join('')}</div>
        <div class="acts"><button id="mCancel">NOT NOW</button><button class="go" id="mGo">HOLD TO ADD KEYS</button></div>`
     : `<p>Every panel button already has a key or a game link.</p><div class="acts"><button id="mCancel">CLOSE</button></div>`;
   $('modal').classList.add('show');
   $('mCancel').addEventListener('pointerdown', () => $('modal').classList.remove('show'));
   const go = $('mGo');
-  if (go) { let t; go.addEventListener('pointerdown', () => { go.textContent = 'KEEP HOLDING…'; t = setTimeout(async () => {
+  if (go) { let t; go.addEventListener('pointerdown', () => { go.textContent = 'KEEP HOLDING…'; clearTimeout(t); t = setTimeout(async () => {
       let res; try { res = await (await fetch('/api/setup-keys', { method: 'POST', headers: { 'x-mfd': '1' }, body: '{"apply":true}' })).json(); } catch { res = { ok: false, message: 'Panel service not answering: try again' }; }
       $('modal').classList.remove('show'); toast(res.ok ? `Added ${res.added} keys. Backup saved.` : res.message, res.ok); loadLayout(); }, 1200); });
     const stop = () => { clearTimeout(t); go.textContent = 'HOLD TO ADD KEYS'; };   // lifting, sliding off or a cancelled touch all stop it

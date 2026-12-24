@@ -22,7 +22,7 @@ body.tiny .tile:not(#t-clock) { display: none; }
 .row b { font-weight: 700; }
 .dim { color: var(--dim); }
 .bar { height: 14px; background: #1c1c1c; border-radius: 6px; overflow: hidden; }
-.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .6s; }
+.bar i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--accent); }
 .bar i.hot { background: #ff3b30; }
 
 .center { align-items: center; justify-content: center; text-align: center; }

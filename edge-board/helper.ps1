@@ -147,6 +147,9 @@ public static class EB {
   public static string FrontExe() {
     try { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); var p = System.Diagnostics.Process.GetProcessById((int)pid);
       return p.ProcessName + ".exe"; } catch { return ""; } }
+  public static string Procs() {   // names of the running programs
+    var h = new HashSet<string>(StringComparer.OrdinalIgnoreCase); foreach (var p in System.Diagnostics.Process.GetProcesses()) { try { h.Add(p.ProcessName); } catch { } finally { p.Dispose(); } }
+    var l = new List<string>(); foreach (var n in h) l.Add(J(n)); return "{\"ok\":true,\"names\":[" + string.Join(",", l) + "]}"; }
   public static string ExePath(string exe) {   // full path of a running program (for its icon)
     string n = System.IO.Path.GetFileNameWithoutExtension(exe);
     foreach (var p in System.Diagnostics.Process.GetProcessesByName(n)) { try { return p.MainModule.FileName; } catch { } }
@@ -164,14 +167,16 @@ public static class EB {
   public static string Press(string game, int[] mods, int key, int ms) {
     string front = FrontExe();
     if (!string.Equals(front, game, StringComparison.OrdinalIgnoreCase)) return "{\"ok\":false,\"why\":\"game not in front\",\"front\":" + J(front) + "}";
+    bool gone = false;   // you switched to another window meanwhile: no key goes down there (letting go always happens)
     try {
       foreach (var m in mods) Key(m, false); if (mods.Length > 0) Thread.Sleep(50);
-      Key(key, false); Thread.Sleep(Math.Max(30, Math.Min(1500, ms)));
+      gone = !string.Equals(FrontExe(), game, StringComparison.OrdinalIgnoreCase);
+      if (!gone) Key(key, false); if (!gone) Thread.Sleep(Math.Max(30, Math.Min(1500, ms)));
     } finally {
-      Key(key, true); if (mods.Length > 0) Thread.Sleep(40);
+      if (!gone) Key(key, true); if (mods.Length > 0) Thread.Sleep(40);
       for (int x = mods.Length - 1; x >= 0; x--) Key(mods[x], true);
     }
-    return "{\"ok\":true}";
+    return gone ? "{\"ok\":false,\"why\":\"game not in front\"}" : "{\"ok\":true}";
   }
   // ---- HWiNFO's shared sensor memory (Settings > Shared Memory Support). Read-only; HWiNFO itself is never touched.
   // Layout (packed): header { sig, ver, rev, poll_time(int64), sensorOff, sensorSize, sensorCount, readingOff, readingSize, readingCount }
@@ -227,6 +232,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'media' { if ($vk.ContainsKey([string]$c.key)) { [EB]::Media([byte]$vk[[string]$c.key]) } }
       'screen' { $out = [EB]::Screen([string]$c.dev, [int]$(if ($null -ne $c.brightness) { $c.brightness } else { -1 }), [int]$(if ($null -ne $c.contrast) { $c.contrast } else { -1 })) }
       'hwinfo'   { $out = [EB]::HwInfo([string]$c.name) }
+      'procs'    { $out = [EB]::Procs() }
       'screens'  { $out = [EB]::Screens() }
       'pick'     { $out = [EB]::Pick([string]$c.kind, [string]$c.filter, [string]$c.title) }
       'exepath'  { $pth = [EB]::ExePath([string]$c.exe); $out = if ($pth) { '{"ok":true,"path":' + (ConvertTo-Json $pth) + '}' } else { '{"ok":false}' } }

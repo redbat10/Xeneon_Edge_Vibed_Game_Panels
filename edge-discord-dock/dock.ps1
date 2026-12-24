@@ -205,7 +205,7 @@ public class Dock : Form {
       Thread.Sleep(400); AutomationElement b = null; var root = AutomationElement.FromHandle(d);
       for (int i = 0; i < 6 && b == null; i++) {        // Discord builds its accessibility tree on first request
         foreach (AutomationElement x in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)))
-          if ((x.Current.Name ?? "").Contains("Member List")) { b = x; break; }
+          { var nm = (x.Current.Name ?? "").Trim(); if (nm == "Hide Member List" || nm == "Show Member List") { b = x; break; } }   // exactly Discord's own button, not a message button that mentions it
         if (b == null) Thread.Sleep(500); }
       if (b == null) return;
       string n = b.Current.Name; IntPtr had = GetForegroundWindow(); bool pressed = false;
@@ -296,11 +296,15 @@ public class Dock : Form {
   }
   void Answer(TcpClient c) {
     using (c) try {
-      c.ReceiveTimeout = 3000; var s = c.GetStream(); var buf = new byte[8192]; int n = s.Read(buf, 0, buf.Length);
-      var lines = Encoding.ASCII.GetString(buf, 0, n).Split(new[] { "\r\n" }, StringSplitOptions.None);
+      c.ReceiveTimeout = 3000; var s = c.GetStream(); var buf = new byte[16384]; int n = 0, end = -1;
+      while (end < 0 && n < buf.Length) { int k = s.Read(buf, n, buf.Length - n); if (k <= 0) return; n += k; end = Encoding.ASCII.GetString(buf, 0, n).IndexOf("\r\n\r\n"); }
+      if (end < 0) return;   // the headers must be complete: a website could push the ones that give it away past the end
+      var lines = Encoding.ASCII.GetString(buf, 0, end).Split(new[] { "\r\n" }, StringSplitOptions.None);
       var first = lines[0].Split(' '); if (first.Length < 2) return;
       string method = first[0], target = first[1], origin = "", host = "", brand = "", agent = "";
-      foreach (var ln in lines) { var i = ln.IndexOf(':'); if (i < 0) continue; var k = ln.Substring(0, i).Trim().ToLower(); var v = ln.Substring(i + 1).Trim();
+      var seen = new System.Collections.Generic.HashSet<string>();   // only real headers (never the message body, which a website can fill in), each one once
+      for (int li = 1; li < lines.Length; li++) { var ln = lines[li]; var i = ln.IndexOf(':'); if (i < 0) continue; var k = ln.Substring(0, i).Trim().ToLower(); var v = ln.Substring(i + 1).Trim();
+        if ((k == "origin" || k == "host" || k == "sec-ch-ua" || k == "user-agent") && !seen.Add(k)) return;
         if (k == "origin") origin = v; else if (k == "host") host = v; else if (k == "sec-ch-ua") brand = v; else if (k == "user-agent") agent = v; }
       string path = target, query = ""; int qi = target.IndexOf('?'); if (qi >= 0) { path = target.Substring(0, qi); query = target.Substring(qi); }
 
@@ -309,13 +313,14 @@ public class Dock : Form {
       bool webOrigin = (origin.StartsWith("http://") || origin.StartsWith("https://")) && !System.Text.RegularExpressions.Regex.IsMatch(origin, @"^http://(127\.0\.0\.1|localhost)(:\d+)?$");   // exact: not http://127.0.0.1.evil.com
       // a website can hide behind "Origin: null" (a sandboxed frame) but the usual browsers say who they are (a plain unbranded Chromium doesn't); iCUE's web engine names none of these
       if ((origin != "" || method != "GET") && (System.Text.RegularExpressions.Regex.IsMatch(brand, "Google Chrome|Microsoft Edge|Brave|Opera|Vivaldi") || System.Text.RegularExpressions.Regex.IsMatch(agent, @"Firefox/|Edg/|OPR/|Version/[\d.]+ .*Safari/"))) webOrigin = true;
-      bool hostOk = host.StartsWith("127.0.0.1:") || host.StartsWith("localhost:");
+      bool hostOk = System.Text.RegularExpressions.Regex.IsMatch(host, @"^(127\.0\.0\.1|localhost):\d+$");
       string body; int code = 200;
       if (!hostOk || webOrigin) { code = 403; body = "{\"ok\":false}"; }
       else {
         string sl = Q(query, "slot") ?? slot; if (Array.IndexOf(new[] { "left", "middle", "right", "left2", "right2", "full" }, sl) < 0) sl = "right";
         string v;
-        if (method == "POST") {   // settings only with a tap (POST): a plain GET, which any web page can make, only reads
+        bool acts = method == "POST" && (path == "/down" || path == "/up" || path == "/toggle");
+        if (acts) {   // settings only with a tap (POST): a plain GET, which any web page can make, only reads
           if ((v = Q(query, "members")) != null) hideMembers = v != "0";
           if ((v = Q(query, "mouseback")) != null) mouseBack = v != "0";
           if ((v = Q(query, "hotkey")) != null) hotkeyWanted = v != "0"; }

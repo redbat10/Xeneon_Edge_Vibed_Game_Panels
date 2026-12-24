@@ -11,17 +11,16 @@ here = fso0.GetParentFolderName(WScript.ScriptFullName)
 ' Discord when you tap Dock. So this starts the board instead of the old mfd-host window (backup: .bak-2026-12-05).
 Dim board
 board = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\Programs\Edge Board\start-board.vbs"
-If Not fso0.FileExists(board) Then board = fso0.GetAbsolutePathName(here & "\..\edge-board-win\start-board.vbs")   ' 12/13: installed copy first
 If fso0.FileExists(board) Then
-  sh.Run "wscript.exe """ & board & """", 0, False
+  sh.Run "%SystemRoot%\System32\wscript.exe """ & board & """", 0, False
   ' 12/13: you also chose a window on a monitor / Stream Deck only (customizer > Display): start that too
   If fso0.FileExists(here & "\custom.json") And fso0.FileExists(here & "\start-panel.vbs") Then
     Dim cj, cjt: Set cj = fso0.OpenTextFile(here & "\custom.json", 1): cjt = cj.ReadAll: cj.Close
     Dim cre: Set cre = New RegExp: cre.Pattern = """where""\s*:\s*""(monitor|none)"""
-    If cre.Test(cjt) Then sh.Run "wscript.exe """ & here & "\start-panel.vbs"" /game", 0, False
+    If cre.Test(cjt) Then sh.Run "%SystemRoot%\System32\wscript.exe """ & here & "\start-panel.vbs"" /game", 0, False
   End If
 ElseIf fso0.FileExists(here & "\start-panel.vbs") Then   ' shared copy without the Edge Board: the panel the way you chose (Edge / window / Stream Deck only)
-  sh.Run "wscript.exe """ & here & "\start-panel.vbs"" /game", 0, False
+  sh.Run "%SystemRoot%\System32\wscript.exe """ & here & "\start-panel.vbs"" /game", 0, False
 End If
 
 ' the RSI Launcher: usual install folder, else the path the launcher registered for uninstall

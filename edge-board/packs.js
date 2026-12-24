@@ -16,7 +16,7 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // files a pack may contain (anything else is refused, so a pack can't smuggle in programs unless it says it runs one)
 const PAGE_EXT = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico',
   '.woff', '.woff2', '.ttf', '.txt', '.md', '.mp3', '.ogg', '.wav']);
-const MAX_FILES = 3000, MAX_BYTES = 300 * 2 ** 20;
+const MAX_FILES = 3000, MAX_BYTES = 300 * 2 ** 20, MAX_JSON = 2 ** 20;
 
 // ---------- game keys: KeyboardEvent.code names -> scan code (0x100 = extended key)
 const SCAN = {
@@ -41,6 +41,9 @@ function parseKeys(s) {
   if (keys.length > 1) return null;
   const key = keys.length ? keys[0] : mods.pop();                // a lone modifier is allowed (e.g. hold Shift)
   if (!key) return null;
+  // Windows acts on these itself (switch window, Start menu, Task Manager): they would leave the game
+  const has = x => mods.concat(key).some(m => m.startsWith(x));
+  if (has('Alt') && ['Tab', 'Escape', 'Space'].includes(key) || has('Control') && key === 'Escape') return null;
   const order = ['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight'];   // Ctrl/Shift/Alt always first
   mods.sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return { mods: mods.map(m => SCAN[m]), key: SCAN[key], text: mods.concat(key).join('+') };
@@ -48,6 +51,7 @@ function parseKeys(s) {
 
 // ---------- zip (read + write), enough for packs: stored and deflated files
 function readZip(file) {
+  if (fs.statSync(file).size > MAX_BYTES) throw new Error('zip is too big (over 300 MB)');
   const b = fs.readFileSync(file);
   let e = -1; for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (b.readUInt32LE(i) === 0x06054b50) { e = i; break; }
   if (e < 0) throw new Error('not a zip file');
@@ -90,7 +94,7 @@ function writeZip(file, entries) {   // entries: [{ name, data }]
 // ---------- reading and checking a pack
 function safeRel(name) {   // a file path inside a pack: no drive letters, no "..", no hidden tricks
   const n = name.replace(/\\/g, '/').replace(/^\.\//, '');
-  if (!n || n.startsWith('/') || /^[a-z]:/i.test(n) || n.split('/').some(s => s === '..' || s === '')) return null;
+  if (!n || n.startsWith('/') || /^[a-z]:/i.test(n) || n.split('/').some(s => s === '..' || s === '' || /[<>:"|?*\x00-\x1f]/.test(s) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s))) return null;
   return n;
 }
 // files: [{ name, data }] relative to the pack root (game.json at the top, or inside one top folder)
@@ -112,8 +116,10 @@ function checkPack(files) {
     const key = rel.toLowerCase(); if (seen.has(key)) throw new Error('the pack has the same file twice: ' + f.name); seen.add(key);
     list.push({ name: rel, data: f.data });
   }
+  if (list.find(f => f.name === 'game.json').data.length > MAX_JSON) throw new Error('game.json is too big');
   let g; try { g = JSON.parse(list.find(f => f.name === 'game.json').data.toString('utf8').replace(/^\uFEFF/, '')); } catch (e) { throw new Error('game.json is not valid JSON: ' + e.message); }
   const game = normalize(g, problems); delete game.builtin;   // only packs that ship with the board are built in
+  game.exe = '';   // where the game is on the maker's PC means nothing here (and a network path would make this PC contact another one)
   const svc = game.panel.service;
   const runs = svc ? (svc.node ? 'node ' + svc.node : svc.exe) : null;
   for (const f of list) {
@@ -131,12 +137,18 @@ const BUILTIN = { starcitizen: 'starcitizen' };   // packs that ship with the bo
 const RESERVED_IDS = new Set(['board', 'games', 'frame', 'wait', 'settings', 'api', 'w', 'icon']);
 const NOT_A_GAME = new Set(['explorer.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe', 'windowsterminal.exe', 'conhost.exe', 'openconsole.exe', 'wt.exe',
   'chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'opera.exe', 'vivaldi.exe', 'discord.exe', 'notepad.exe', 'regedit.exe', 'mmc.exe', 'taskmgr.exe',
-  'rundll32.exe', 'mshta.exe', 'wscript.exe', 'cscript.exe', 'node.exe', 'python.exe', 'code.exe', 'steam.exe', 'epicgameslauncher.exe', 'icue.exe']);
+  'rundll32.exe', 'mshta.exe', 'wscript.exe', 'cscript.exe', 'node.exe', 'python.exe', 'code.exe', 'steam.exe', 'steamwebhelper.exe', 'epicgameslauncher.exe', 'icue.exe',
+  // terminals, remote control, password managers, mail, office, other chat: a key press there can do real harm
+  'mintty.exe', 'bash.exe', 'sh.exe', 'wsl.exe', 'wslhost.exe', 'alacritty.exe', 'wezterm-gui.exe', 'wezterm.exe', 'kitty.exe', 'putty.exe', 'hyper.exe', 'tabby.exe', 'warp.exe', 'conemu.exe', 'conemu64.exe', 'cmder.exe', 'ssh.exe',
+  'powershell_ise.exe', 'mstsc.exe', 'anydesk.exe', 'teamviewer.exe', 'searchhost.exe', 'searchapp.exe', 'startmenuexperiencehost.exe', 'shellexperiencehost.exe', 'applicationframehost.exe', 'svchost.exe', 'textinputhost.exe', 'powertoys.exe',
+  'powertoys.powerlauncher.exe', 'keepass.exe', 'keepassxc.exe', '1password.exe', 'bitwarden.exe', 'lastpass.exe', 'dashlane.exe', 'enpass.exe', 'protonpass.exe', 'outlook.exe', 'olk.exe', 'thunderbird.exe', 'winword.exe', 'excel.exe', 'powerpnt.exe',
+  'onenote.exe', 'notepad++.exe', 'wordpad.exe', 'sublime_text.exe', 'devenv.exe', 'cursor.exe', 'idea64.exe', 'pycharm64.exe', 'webstorm64.exe', 'rider64.exe', 'slack.exe', 'teams.exe', 'ms-teams.exe', 'telegram.exe', 'whatsapp.exe', 'signal.exe',
+  'zoom.exe', 'skype.exe', 'discordcanary.exe', 'discordptb.exe', 'chromium.exe', 'arc.exe', 'librewolf.exe', 'waterfox.exe', 'tor.exe', 'iexplore.exe', 'msiexec.exe', 'control.exe', 'systemsettings.exe', 'services.exe', 'wmplayer.exe', 'edge board.exe']);
 function normalize(g, problems = []) {
   if (!g || typeof g !== 'object') g = {};
   const s = (v, n) => String(v == null ? '' : v).slice(0, n);
-  const o = { format: 1, id: s(g.id, 40).toLowerCase(), name: s(g.name, 40), version: s(g.version || '1.0', 20), author: s(g.author, 60),
-    description: s(g.description, 300), process: s(g.process, 80), exe: s(g.exe, 400), auto_open: g.auto_open !== false };
+  const o = { format: 1, id: s(g.id, 40).toLowerCase(), name: s(g.name, 40), version: s(g.version || '1.0', 20).replace(/[^\w.+-]/g, '') || '1.0', author: s(g.author, 60),
+    description: s(g.description, 300), process: s(g.process, 80), exe: /^[A-Za-z]:\\[^:]*$/.test(s(g.exe, 400)) ? s(g.exe, 400) : '', auto_open: g.auto_open !== false };
   if (g.builtin && BUILTIN[o.id] === g.builtin) o.builtin = g.builtin;   // only the shipped ids may be built in
   if (!ID_RE.test(o.id)) problems.push('id must be lowercase letters, numbers and dashes: "' + o.id + '"');
   if (RESERVED_IDS.has(o.id)) problems.push('"' + o.id + '" is a name the board uses itself: pick another id');
@@ -173,7 +185,7 @@ function create(dir) {
   const api = {
     dir,
     list() {   // all installed packs (bad ones are skipped and reported)
-      const out = {};
+      const out = Object.create(null);
       for (const id of fs.readdirSync(dir)) {
         const f = path.join(dir, id, 'game.json'); if (!ID_RE.test(id) || !fs.existsSync(f)) continue;
         try { const probs = []; const g = normalize(JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')), probs); if (g.id === id) out[id] = Object.assign(g, { problems: probs }); } catch { }
@@ -186,7 +198,7 @@ function create(dir) {
         files = []; let total = 0;
         (function walk(d, rel) {
           for (const n of fs.readdirSync(d)) {
-            const p = path.join(d, n), r = rel ? rel + '/' + n : n, st = fs.statSync(p);
+            const p = path.join(d, n), r = rel ? rel + '/' + n : n, st = fs.lstatSync(p); if (st.isSymbolicLink()) continue;   // a link could point at any file of yours
             if (st.isDirectory()) walk(p, r); else { total += st.size; if (files.length >= MAX_FILES || total > MAX_BYTES) throw new Error('folder is too big for a pack'); files.push({ name: r, data: fs.readFileSync(p) }); }
           }
         })(source, '');
@@ -196,7 +208,8 @@ function create(dir) {
     install(pack) {   // writes into games/<id>, replacing an older copy
       const target = path.join(dir, pack.game.id), tmp = target + '.new-' + Date.now();
       const game = Object.assign({}, pack.game); delete game.problems; delete game.builtin;   // the checked copy, not the raw file
-      for (const f of pack.files) { const p = path.join(tmp, ...f.name.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.name === 'game.json' ? JSON.stringify(game, null, 2) : f.data); }
+      try { for (const f of pack.files) { const p = path.join(tmp, ...f.name.split('/')); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, f.name === 'game.json' ? JSON.stringify(game, null, 2) : f.data); } }
+      catch (e) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } throw e; }   // disk full: nothing half-made stays behind
       // swap in: old copy aside first, so a locked file can't leave you with half a pack
       const old = target + '.old-' + Date.now();
       if (fs.existsSync(target)) fs.renameSync(target, old);
@@ -214,7 +227,7 @@ function create(dir) {
     remove(id) { if (!ID_RE.test(id)) return false; const d = path.join(dir, id); if (!fs.existsSync(path.join(d, 'game.json'))) return false; fs.rmSync(d, { recursive: true, force: true }); return true; },
     exportZip(id, outFile) {   // share a pack: <name>.edgepanel.zip
       const d = path.join(dir, id), entries = [];
-      (function walk(p, rel) { for (const n of fs.readdirSync(p)) { const f = path.join(p, n), r = rel ? rel + '/' + n : n; if (fs.statSync(f).isDirectory()) walk(f, r); else entries.push({ name: r, data: fs.readFileSync(f) }); } })(d, '');
+      (function walk(p, rel) { for (const n of fs.readdirSync(p)) { const f = path.join(p, n), r = rel ? rel + '/' + n : n, st = fs.lstatSync(f); if (st.isSymbolicLink() || /\.(log|tmp|local\.\w+)$/i.test(n)) continue; if (st.isDirectory()) walk(f, r); else entries.push({ name: r, data: fs.readFileSync(f) }); } })(d, '');
       // the game's .exe path on YOUR PC is personal: leave it out of the shared copy
       const gj = entries.find(e => e.name === 'game.json'); if (gj) { const g = JSON.parse(gj.data.toString('utf8')); delete g.exe; gj.data = Buffer.from(JSON.stringify(g, null, 2)); }
       writeZip(outFile, entries); return outFile;

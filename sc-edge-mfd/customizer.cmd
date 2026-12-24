@@ -1,3 +1,3 @@
 @echo off
 rem Opens the customizer
-wscript.exe "%~dp0open-customizer.vbs"
+"%SystemRoot%\System32\wscript.exe" "%~dp0open-customizer.vbs"

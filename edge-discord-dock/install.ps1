@@ -55,6 +55,11 @@ StopHelper
 
 Step '2. Copying files'
 $same = (Resolve-Path $src).Path.TrimEnd('\') -eq [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+# a folder with other things in it is never used: the uninstaller removes the whole folder later
+if (-not $same -and (Test-Path $InstallDir) -and -not (Test-Path (Join-Path $InstallDir 'installed-by-installer.txt')) -and @(Get-ChildItem $InstallDir -Force).Count) {
+  Write-Host "  $InstallDir already has other files in it. Pick an empty or new folder (-InstallDir). Nothing was copied." -ForegroundColor Yellow
+  if (-not $Auto) { Read-Host 'Press Enter to close' | Out-Null }; exit 1
+}
 if ($same) { Write-Host '  already running from the install folder, nothing to copy' }
 else {
   New-Item -ItemType Directory -Force $InstallDir | Out-Null

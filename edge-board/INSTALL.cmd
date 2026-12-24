@@ -1,3 +1,3 @@
 @echo off
 rem Edge Board installer (per user, no admin). The steps are in install.ps1 - plain text, read it first if you like.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*

@@ -5,6 +5,8 @@ const http = require('http');
 const http2 = require('http2');
 const fs = require('fs');
 const path = require('path');
+// Windows' own programs by full path: a file with the same name in the current folder can't run instead
+const WIN = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), WINEXE = { powershell: path.join(WIN, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), tasklist: path.join(WIN, 'tasklist.exe'), rundll32: path.join(WIN, 'rundll32.exe'), wscript: path.join(WIN, 'wscript.exe'), explorer: path.join(WIN, '..', 'explorer.exe') };
 const pb = require('./pb');
 const keys = require('./keys');
 const { PAGES } = require('./layout');
@@ -334,11 +336,11 @@ async function pressNow(name, phase, ms) {
 
 function scRunning() {
   // null = couldn't tell (tasklist failed): the caller keeps what it knew, a hiccup must not read as "game closed"
-  return new Promise(r => execFile('tasklist', ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { windowsHide: true, timeout: 10000 }, (e, out) => r(e ? null : /StarCitizen\.exe/i.test(out || ''))));
+  return new Promise(r => execFile(WINEXE.tasklist, ['/FI', 'IMAGENAME eq StarCitizen.exe', '/NH'], { windowsHide: true, timeout: 10000 }, (e, out) => r(e ? null : /StarCitizen\.exe/i.test(out || ''))));
 }
 // Is StarCitizen.exe running? (checked every 4 s; drives the MFD window showing/hiding)
 function scExePath() {
-  return new Promise(r => execFile('powershell.exe', ['-NoProfile', '-Command', '(Get-Process StarCitizen -ErrorAction SilentlyContinue | Select-Object -First 1).Path'], { windowsHide: true }, (e, out) => r((out || '').trim())));
+  return new Promise(r => execFile(WINEXE.powershell, ['-NoProfile', '-Command', '(Get-Process StarCitizen -ErrorAction SilentlyContinue | Select-Object -First 1).Path'], { windowsHide: true }, (e, out) => r((out || '').trim())));
 }
 let checking = false;
 async function checkGame() {
@@ -407,7 +409,7 @@ function listScreens() {
   if (screensAt && Date.now() - screensAt < 30000) return Promise.resolve(screensCache || []);   // failures cached too: no pile-up of PowerShell runs
   if (screensRun) return screensRun;
   return screensRun = new Promise(resolve => {
-    execFile('powershell.exe', ['-NoProfile', '-Command', PS_SCREENS], { timeout: 15000, windowsHide: true }, (err, out) => {
+    execFile(WINEXE.powershell, ['-NoProfile', '-Command', PS_SCREENS], { timeout: 15000, windowsHide: true }, (err, out) => {
       let list = []; try { list = [].concat(JSON.parse(String(out).trim())).map(s => ({ name: String(s.name), w: +s.w, h: +s.h, primary: !!s.primary, edge: +s.w === 2560 && +s.h === 720 })); } catch { }
       if (list.length) screensCache = list;
       screensAt = Date.now(); screensRun = null;
@@ -440,13 +442,14 @@ function runSnip(kind, mode) {
   const extra = mode === 'capture' ? ['-Rect', last] : [];
   return new Promise(resolve => {
     try { fs.mkdirSync(path.dirname(SCAN_PNG), { recursive: true }); fs.rmSync(SCAN_PNG, { force: true }); } catch { }
-    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', path.join(HERE, 'snip.ps1'), '-Out', SCAN_PNG, '-Last', last, '-Title', title, ...extra],
+    execFile(WINEXE.powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', path.join(HERE, 'snip.ps1'), '-Out', SCAN_PNG, '-Last', last, '-Title', title, ...extra],
       { timeout: 150000, windowsHide: true }, (err, stdout) => {
         scanBusy = false;
         let out; try { out = JSON.parse(String(stdout).trim().split(/\r?\n/).pop()); } catch { out = null; }
         if (!out || typeof out !== 'object' || (out.ok && !Array.isArray(out.rect))) out = { ok: false, message: err ? err.message : 'no answer from the scan window' };
         if (out.ok && Array.isArray(out.rect)) { boxes[kind] = out.rect; try { fs.writeFileSync(SCAN_BOXES, JSON.stringify(boxes)); } catch { } out.v = Date.now(); }
         log('scan', kind, out.ok ? 'box ' + out.rect.join(',') : (out.cancelled ? 'cancelled' : out.message));
+        if (!out.ok) try { fs.rmSync(SCAN_PNG, { force: true }); } catch { }   // cancelled or failed: no picture stays behind
         if (out.ok) setTimeout(() => { try { if (fs.statSync(SCAN_PNG).mtimeMs <= out.v) fs.rmSync(SCAN_PNG, { force: true }); } catch { } }, 60000);   // never left on disk if the panel didn't fetch it
         resolve(out);
       });
@@ -612,7 +615,7 @@ function grpcCall(method, reqType, resType, reqObj, { stream = false, onMsg, tim
     req.on('data', chunk => {
       buf = Buffer.concat([buf, chunk]);
       while (buf.length >= 5) {
-        const len = buf.readUInt32BE(1);
+        const len = buf.readUInt32BE(1); if (len > 32e6) { buf = Buffer.alloc(0); req.close(); return reject(new Error('message too large')); }
         if (buf.length < 5 + len) break;
         const body = buf.subarray(5, 5 + len); buf = buf.subarray(5 + len);
         try { last = pb.decodeMessage(schema, resType, body); if (onMsg) onMsg(last); } catch (e) { log('decode error', e.message); }
@@ -773,6 +776,8 @@ async function handle(req, res) {
   // Only the panel page and the host window may act: block other websites (no CORS, custom header required,
   // and the Host header must be our loopback address to stop DNS-rebinding tricks).
   const hostOk = /^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '');
+  // another website: it could never read an answer, now it doesn't even get one (your own address bar and the Edge Board are fine)
+  if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate') { res.writeHead(403); return res.end(); }
   const acting = req.method !== 'GET' || /^\/api\/(tap|places|ship-parts)$/.test(url.pathname);   // these two can start a download
   if (!hostOk || (acting && req.headers['x-mfd'] !== '1')) { res.writeHead(403); return res.end('forbidden'); }
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/mfd.html')) {
@@ -1006,7 +1011,7 @@ async function handle(req, res) {
         else if (url.pathname === '/api/export-keys') { const pk = pickChannel(); out = pk ? require('./tools/export-sc-keys').exportKeys(SC_DIR, pk.ch, undefined, custom.actionsUsed(CUSTOM)) : { ok: false, message: 'Star Citizen not found' }; }
         else {   // show an exported file in Explorer (fixed paths only)
           const which = (JSON.parse(body || '{}').which === 'keys') ? path.join(HERE, 'share-keys', 'layout_SC_Edge_MFD_exported.xml') : path.join(HERE, 'dist', 'sc-edge-mfd.icuewidget');
-          execFile('explorer.exe', ['/select,', which]); out = { ok: true };
+          execFile(WINEXE.explorer, ['/select,', which]); out = { ok: true };
         }
         dirtyLayout = true;
       } catch (e) { out = { ok: false, message: e.message }; }

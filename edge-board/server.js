@@ -9,6 +9,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+// Windows' own programs by full path: a file with the same name in the current folder can't run instead
+const WIN = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), WINEXE = { powershell: path.join(WIN, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), tasklist: path.join(WIN, 'tasklist.exe'), rundll32: path.join(WIN, 'rundll32.exe'), wscript: path.join(WIN, 'wscript.exe'), explorer: path.join(WIN, '..', 'explorer.exe') };
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
@@ -23,7 +25,10 @@ const CONF_FILE = path.join(ROOT, 'config.json');
 fs.mkdirSync(CACHE, { recursive: true });
 
 const LOG = path.join(CACHE, 'server.log');
-function log(...a) { try { fs.appendFileSync(LOG, new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch { } }
+let logN = 0;
+function log(...a) { try {
+  if (logN++ % 200 === 0 && fs.existsSync(LOG) && fs.statSync(LOG).size > 5e6) fs.renameSync(LOG, LOG + '.old');   // never more than about 10 MB of log
+  fs.appendFileSync(LOG, new Date().toISOString() + ' ' + a.join(' ') + '\n'); } catch { } }
 
 // last line of defence for an 8-hour session: log anything unexpected and keep running
 process.on('uncaughtException', e => { try { log('unexpected error (kept running):', e && e.stack || e); } catch { } });
@@ -90,7 +95,7 @@ let helper = null, helperQ = [], helperBuf = '';
 // blocks it, e.g. antivirus or locked-down PowerShell, must not get a new powershell.exe every poll)
 let helperNext = 0, helperWait = 2000, helperTimeouts = 0, helperStarted = 0;
 function startHelper() {
-  const me = helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
+  const me = helper = spawn(WINEXE.powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
   helperQ = []; helperBuf = ''; helperTimeouts = 0; helperStarted = Date.now();
   helper.stdout.setEncoding('utf8');   // names with accents (José, Müller) must survive; helper.ps1 talks UTF-8 too
   helper.stdout.on('data', d => {
@@ -133,7 +138,7 @@ async function pressKey(game, k, ms) {
 function pickDialog(o) {
   if (process.env.EB_TEST_PICK) return Promise.resolve({ ok: true, path: process.env.EB_TEST_PICK });   // tests only (tests\install-flow-test.js)
   return new Promise(res => {
-    const h = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
+    const h = spawn(WINEXE.powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'helper.ps1')], { windowsHide: true });
     h.stdout.setEncoding('utf8');
     let buf = '', done = false; const end = r => { if (done) return; done = true; clearTimeout(t); try { h.stdin.end(); } catch { } setTimeout(() => { try { h.kill(); } catch { } }, 3000); res(r); };
     const t = setTimeout(() => end({ ok: false, why: 'no file picked in 10 minutes' }), 600e3);
@@ -338,9 +343,8 @@ const iconTry = {};   // a game that won't show its icon (anti-cheat) is asked e
 let gamesBusy = false;
 function pollGames() {
   if (gamesBusy) return; gamesBusy = true;   // a stuck tasklist is ended after 10 s, and never joined by a second one
-  execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20, timeout: 10000 }, (e, out) => {
-    gamesBusy = false;
-    if (e) return; const names = new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()));
+  const done = names => {
+    gamesBusy = false; if (!names || !names.size) return;
     pollApps(names);   // the same process list serves the companion apps (one tasklist every 3 s, not two)
     const anyBefore = Object.values(RUNNING).some(Boolean);
     for (const [id, g] of Object.entries(PACKS)) {
@@ -350,7 +354,13 @@ function pollGames() {
     // your game closed: a docked companion app goes back to its own spot
     if (anyBefore && !Object.values(RUNNING).some(Boolean) && typeof APP_DOCKED !== 'undefined' && APP_DOCKED) { log('game closed, app undocked', APP_DOCKED); APP_DOCKED = null; }
     if (anyBefore && !Object.values(RUNNING).some(Boolean) && typeof APP_TUCKED !== 'undefined' && APP_TUCKED) { log('game closed, tucked app sent home', APP_TUCKED); APP_TUCKED = null; }
-  });
+  };
+  // the helper asks Windows directly; starting tasklist for it cost 20 times as much. Helper not answering: tasklist after all
+  help({ cmd: 'procs' }).then(r => {
+    if (r && r.ok && Array.isArray(r.names) && r.names.length > 5) return done(new Set(r.names.map(n => String(n).toLowerCase() + '.exe')));
+    execFile(WINEXE.tasklist, ['/FO', 'CSV', '/NH'], { windowsHide: true, maxBuffer: 4 << 20, timeout: 10000 }, (e, out) =>
+      done(e ? null : new Set(String(out).split('\n').map(l => (l.split('","')[0] || '').replace(/^"/, '').toLowerCase()))));
+  }).catch(() => { gamesBusy = false; });
 }
 setInterval(pollGames, 3000); pollGames();
 
@@ -370,10 +380,16 @@ let appStarted = 0, APP_INFO = {};
 // where an app's .exe is: the picked one, the running copy, else a search of the usual folders. The search result is cached
 // (a miss for 5 minutes), so an app that's switched on but not installed doesn't walk the disk every 3 s.
 const EXE_CACHE = {};   // id -> { path, at }
+// folders where any website's download lands: what is found there is only shown in Settings, never started before you picked it
+const looseExe = f => ['Downloads', 'Desktop', 'Documents'].some(d => f.toLowerCase().startsWith(path.join(os.homedir(), d).toLowerCase() + path.sep));
+function keepAppExe(id, exe) {   // you started this copy yourself: remember it
+  const a = CONF.apps[id]; if (!a || a.exe && fs.existsSync(a.exe) || !exe) return;
+  const c = JSON.parse(JSON.stringify(CONF)); c.apps[id].exe = exe; const next = sanitize(c); if (next.apps[id] && next.apps[id].exe) { saveConf(next); CONF = next; }
+}
 async function findAppExe(id, { ignoreSaved = false, fresh = false } = {}) {
   const a = CONF.apps[id]; if (!a) return null;
   if (!ignoreSaved && a.exe && fs.existsSync(a.exe)) return a.exe;
-  if (APP_RUN[id]) { const r = await help({ cmd: 'exepath', exe: a.process }); if (r && r.ok) return (EXE_CACHE[id] = { path: r.path, at: Date.now() }).path; }
+  if (APP_RUN[id]) { const r = await help({ cmd: 'exepath', exe: a.process }); if (r && r.ok) { keepAppExe(id, r.path); return (EXE_CACHE[id] = { path: r.path, at: Date.now() }).path; } }
   const c = EXE_CACHE[id];
   if (!fresh && c && (c.path ? fs.existsSync(c.path) : Date.now() - c.at < 30 * 60e3)) return c.path;   // the search blocks everything for a moment: rarely by itself (Dock and settings always look again)
   const f = searchAppExe(a); EXE_CACHE[id] = { path: f, at: Date.now() }; return f;
@@ -402,6 +418,7 @@ async function appAct(id, what) {
   if (Date.now() - (appLast[id] || 0) < 2000) return { ok: false, why: 'busy' }; appLast[id] = Date.now();
   if (!APP_RUN[id]) {
     const exe = await findAppExe(id, { fresh: true }); if (!exe) return { ok: false, why: 'not found', home: a.home };
+    if (exe !== a.exe && looseExe(exe)) return { ok: false, why: 'start it yourself once, or pick it in Settings', home: a.home };
     const started = await new Promise(res => {   // a start that fails (admin rights, antivirus, deleted) must not take the board down
       let c; try { c = spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', windowsHide: false }); } catch (e) { log('app start failed', id, e.message); return res(false); }
       c.once('spawn', () => { c.unref(); res(true); }); c.once('error', e => { log('app start failed', id, e.message); res(false); }); });
@@ -427,7 +444,7 @@ async function findExe(id) {
     const c = CONF.games.starcitizen || {}; if (c.exe && fs.existsSync(c.exe)) return c.exe;
     try { const d = require(path.join(scPanelDir(), 'scdir.js')).find(); for (const ch of ['LIVE', 'PTU', 'EPTU', 'TECH-PREVIEW']) { const e = path.join(d, ch, 'Bin64', 'StarCitizen.exe'); if (fs.existsSync(e)) return e; } } catch { }
   }
-  if (g.exe && fs.existsSync(g.exe)) return g.exe;
+  if (g.exe && /^[A-Za-z]:\\/.test(g.exe) && fs.existsSync(g.exe)) return g.exe;   // a local drive only, never a network path
   if (RUNNING[id]) { const r = await help({ cmd: 'exepath', exe: g.process }); if (r && r.ok) return r.path; }
   return null;
 }
@@ -450,6 +467,7 @@ function ensureService(id) {
   const g = PACKS[id]; if (!g) return Promise.resolve(false);
   if (g.builtin === 'starcitizen') return ensureScBridge();
   if (g.panel.type !== 'url' || !g.panel.service) return Promise.resolve(true);
+  if ((g.problems || []).length) { log('pack service not started, the pack has problems:', id); return Promise.resolve(false); }
   return new Promise(res => {
     const sv = g.panel.service, u = g.panel.url.replace(/\/$/, '') + (sv.check.startsWith('/') ? sv.check : '/' + sv.check);
     let done = false;
@@ -491,7 +509,7 @@ const shownOverIcue = () => PAGE !== 'board' || GOTO.n > GOTO.done;   // in iCUE
 // ---------- actions from the board
 function run(cmd) {   // start an app (its own window takes focus, which is what you want when you tap an app button)
   const expanded = cmd.replace(/%([^%]+)%/g, (m, v) => process.env[v] ?? m);
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(expanded)) return spawn('rundll32.exe', ['url.dll,FileProtocolHandler', expanded], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', e => log('launch failed', e.message)).unref();   // no cmd: an & in a link stays part of the link
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(expanded)) return spawn(WINEXE.rundll32, ['url.dll,FileProtocolHandler', expanded], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', e => log('launch failed', e.message)).unref();   // no cmd: an & in a link stays part of the link
   spawn(expanded, { shell: true, detached: true, stdio: 'ignore', windowsHide: false }).on('error', e => log('launch failed', e.message)).unref();
 }
 async function act(a, arg) {
@@ -514,7 +532,7 @@ async function act(a, arg) {
       if (arg === 'games') { run('http://127.0.0.1:' + PORT + '/games'); return { ok: true }; }       // Install games / make a panel
       if (arg === 'starcitizen' && scFound()) {
         const vbs = path.join(scPanelDir(), 'open-customizer.vbs');
-        if (fs.existsSync(vbs)) { await ensureScBridge(); spawn('wscript.exe', [vbs], { detached: true, stdio: 'ignore' }).on('error', e => log('customizer failed', e.message)).unref(); return { ok: true }; }
+        if (fs.existsSync(vbs)) { await ensureScBridge(); spawn(WINEXE.wscript, [vbs], { detached: true, stdio: 'ignore' }).on('error', e => log('customizer failed', e.message)).unref(); return { ok: true }; }
         return { ok: false, why: 'SC customizer not found' };
       }
       if (PACKS[arg]) { run('http://127.0.0.1:' + PORT + '/games#' + arg); return { ok: true }; }
@@ -572,7 +590,9 @@ async function tapNow(t) {
 
 // ---------- HTTP
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.json': 'application/json' };
-function send(res, code, body, type) { res.writeHead(code, { 'Content-Type': type || 'application/json', 'Cache-Control': 'no-store' }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); }
+// board pages: only their own code, frames only from this PC, and no website may show the board inside itself
+const PAGE_CSP = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'";
+function send(res, code, body, type) { res.writeHead(code, { 'Content-Type': type || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': PAGE_CSP }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); }
 function body(req) { return new Promise(res => { let b = ''; req.on('data', d => { b += d; if (b.length > 1e6) req.destroy(); }); req.on('end', () => { try { res(JSON.parse(b || '{}')); } catch { res(null); } }); }); }
 function gameInfo(id) {
   const g = PACKS[id], c = gconf(id);
@@ -602,7 +622,7 @@ async function packApi(name, b) {
       const r = b.kind === 'folder' ? await pickDialog({ kind: 'folder', title: 'Pick the game panel folder (the one with game.json in it)' })
         : await pickDialog({ kind: 'file', filter: 'Game panel packs (*.zip)|*.zip', title: 'Pick a game panel pack (.zip)' });
       if (!r || !r.ok) return { ok: false, why: (r && r.why) || 'cancelled' };
-      try { const pk = packs.read(r.path), token = Math.random().toString(36).slice(2); PENDING.clear(); PENDING.set(token, pk); setTimeout(() => PENDING.delete(token), 600e3).unref();   // up to 300 MB: not kept all session
+      try { const pk = packs.read(r.path), token = require('crypto').randomBytes(16).toString('hex'); PENDING.clear(); PENDING.set(token, pk); setTimeout(() => PENDING.delete(token), 600e3).unref();   // up to 300 MB: not kept all session
         return { ok: true, token, pack: packSummary(pk, r.path) }; }
       catch (e) { return { ok: false, why: e.message, from: r.path }; }
     }
@@ -627,7 +647,7 @@ async function packApi(name, b) {
       const g = PACKS[b.id]; if (!g || g.builtin) return { ok: false, why: 'built-in panels are shared with the board itself' };
       const dl = path.join(os.homedir(), 'Downloads'); fs.mkdirSync(dl, { recursive: true });
       const out = path.join(dl, g.name.replace(/[^\w .-]/g, '').trim().replace(/\s+/g, ' ') + ' ' + g.version + '.edgepanel.zip');
-      packs.exportZip(b.id, out); spawn('explorer.exe', ['/select,', out], { detached: true, stdio: 'ignore' }).unref(); return { ok: true, file: out };
+      packs.exportZip(b.id, out); spawn(WINEXE.explorer, ['/select,', out], { detached: true, stdio: 'ignore' }).unref(); return { ok: true, file: out };
     }
     case 'pickexe': {   // the game's .exe: its name tells the board the game is running, its icon goes on the card
       const r = await pickDialog({ kind: 'file', filter: 'Programs (*.exe)|*.exe', title: 'Pick the game\'s .exe (the program that runs while you play)' });
@@ -644,7 +664,7 @@ async function packApi(name, b) {
     case 'icue': {   // export a button panel as an iCUE widget (Downloads\<Name>.icuewidget), built by Corsair's packer
       const g = PACKS[b.id]; if (!g || g.panel.type !== 'buttons') return { ok: false, why: 'only button panels can become iCUE widgets' };
       try { const f = await require('./tools/icue-panel').build(g, path.join(os.homedir(), 'Downloads'));
-        spawn('explorer.exe', ['/select,', f], { detached: true, stdio: 'ignore' }).unref(); return { ok: true, file: f }; }
+        spawn(WINEXE.explorer, ['/select,', f], { detached: true, stdio: 'ignore' }).unref(); return { ok: true, file: f }; }
       catch (e) { log('icue export', e.message); return { ok: false, why: e.message.slice(0, 300) }; }
     }
     case 'game': {   // switches per game: on/off, open by itself when the game starts
@@ -766,8 +786,9 @@ server.on('error', e => { log('listen failed', e.message); process.exit(1); });
 // /_/icons.js, /_/panel-kit.js   shared helpers for pack pages
 const PACK_HEAD = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
   // a pack page may only load its own files and talk to its own port: nothing from the internet, no other local services
-  'Content-Security-Policy': "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; frame-ancestors http://127.0.0.1:" + PORT + ' http://localhost:' + PORT };
+  'Content-Security-Policy': "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors http://127.0.0.1:" + PORT + ' http://localhost:' + PORT };
 function psend(res, code, b, type) { res.writeHead(code, Object.assign({ 'Content-Type': type || 'application/json' }, PACK_HEAD)); res.end(typeof b === 'string' || Buffer.isBuffer(b) ? b : JSON.stringify(b)); }
+let pressLogAt = 0;
 const packServer = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -781,14 +802,15 @@ const packServer = http.createServer(async (req, res) => {
     if (rest === '/api/state') return psend(res, 200, { id, name: g.name, running: !!RUNNING[id], process: g.process, fps: RUNNING[id] && FPS.app === g.process.toLowerCase() ? FPS.value : (RUNNING[id] && FPS.source === 'HWiNFO' ? FPS.value : null) });
     if (rest === '/api/press') {
       if (req.method !== 'POST' || req.headers['x-pack'] !== '1') return psend(res, 403, { ok: false, why: 'forbidden' });
+      if (gconf(id).enabled === false || PAGE !== 'game:' + id) return psend(res, 200, { ok: false, why: 'this panel is not open on the board' });   // no other panel, and no closed one, can press this game's keys
       const b = await body(req), k = b && P.parseKeys(b.keys);
       if (!k) return psend(res, 400, { ok: false, why: 'unknown keys' });
       const r = await pressKey(g.process, k, Math.max(30, Math.min(1500, Number(b.ms) || 100)));
-      log('pack press', id, k.text, r && r.ok ? 'sent' : (r && r.why) || 'failed'); return psend(res, 200, r || { ok: false });
+      if (r && r.ok || Date.now() - pressLogAt > 1000) { pressLogAt = Date.now(); log('pack press', id, k.text, r && r.ok ? 'sent' : (r && r.why) || 'failed'); } return psend(res, 200, r || { ok: false });
     }
     if (req.method !== 'GET') return psend(res, 405, 'no', 'text/plain');
     if (rest === '/' && g.panel.type === 'buttons') return psend(res, 200, fs.readFileSync(path.join(ROOT, 'templates', 'buttons-panel.html')), TYPES['.html']);
-    const rel = rest === '/' ? g.panel.page : decodeURIComponent(rest.slice(1));
+    let rel; try { rel = rest === '/' ? g.panel.page : decodeURIComponent(rest.slice(1)); } catch { return psend(res, 400, 'bad address', 'text/plain'); }
     const base = path.join(packs.dir, id), f = path.normalize(path.join(base, rel));
     if (!f.startsWith(base + path.sep) || !P.PAGE_EXT.has(path.extname(f).toLowerCase()) || !fs.existsSync(f) || !fs.statSync(f).isFile()) return psend(res, 404, 'not found', 'text/plain');
     const ext = path.extname(f).toLowerCase();
