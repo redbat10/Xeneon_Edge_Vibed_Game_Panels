@@ -48,8 +48,17 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 **ON FOOT**
 ![On foot page](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-foot.png)
 
-**HAULING › ROUTE**: your open contracts as stops, read from the game log. Tick off drop-offs; the earnings strip adds up the session.
+**PINS**: places you want to find again: your parked ship, a rock you can't break yet, a cave.
+![Pins](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-pins.png)
+
+**PINS › DIRECTIONS**: the way back, live: which way to turn, how far, and a radar in your ship's colours.
+![Directions to a pin](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-guide.png)
+
+**HAULING › ROUTE**: your open contracts as stops, in the best order, read from the game log. It rearranges itself when you take another contract.
 ![Hauling route](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-route.png)
+
+**HAULING › CARGO PLAN**: the same trip with what to load and unload at each stop, and how full your ship is after it.
+![Cargo plan](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-plan.png)
 
 **HAULING › LOGBOOK**: cargo sold and bought, with amounts.
 ![Hauling logbook](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-log.png)
@@ -312,13 +321,33 @@ included** in this package: the first time, tap **GET MINING DATA** on the card,
 and keeps a small processed copy in `cache\mining-data.json`. The page shows which game version the data is from.
 Switch the card off in the customizer (side panel › Mining).
 
+## PINS (find your way back)
+
+Tap **+ LEAVE A PIN HERE** on the PINS page, or **Pins** on the MFD. Give it a name and a kind, then **GO** shows the way:
+the best place to jump to first (closest by real flying distance, never on the far side of the planet), then live
+bearing, distance and a radar.
+
+- **Live directions** need the game's own position numbers: open the console with the ~ key, type `r_DisplayInfo 2`, and switch
+  on **READ POSITION**. It starts switched off. The panel then reads only the small top right corner of the game window, only
+  while you follow or leave a pin, only with the game in front. The picture stays in memory and is never saved or sent.
+- **Without it** the panel uses the game's `/showlocation` command. Fine in space; on the ground a spot saved that way is
+  marked *rough*, because planets turn.
+- **Pins are wiped 30 minutes after you leave the server** they were made on, so a crash doesn't lose them. **KEEP** makes one
+  permanent (caves are kept by themselves).
+- Near a planet, in a pilot seat, the position between two readings is worked out from your speed and heading, and the panel
+  says so. When it no longer knows where you are, it says that too.
+
 ## HAULING page (from the game log)
 
 Reads Star Citizen's own `Game.log` on your PC (nothing is sent anywhere, nothing in the game folder is changed):
 
-- **ROUTE:** every drop-off of your open contracts, grouped by place ("Deliver 7 SCU of Aluminum to Levski"), the place you are
-  at first, SCU still to go per stop. Lines tick off by themselves when the game marks them done. The game doesn't log part
+- **ROUTE:** every pick-up and drop-off of your open contracts, grouped by place and numbered in the best order: fewest
+  jumps between star systems first, then the least time in quantum, always so that it fits in your ship. Headings show
+  where you go through a gate. Take another contract, or fly somewhere else, and it is worked out again. Lines tick off by themselves when the game marks them done. The game doesn't log part
   deliveries, so you can tap a line to tick it yourself (dashed box = ticked by you; tap again to undo).
+- **CARGO PLAN:** what to load and unload at every stop and how full the ship is afterwards. Set what your ship holds and what
+  other cargo is aboard at the top. The game log gives most pick-up places; one it doesn't name is asked once, then remembered.
+  Quantum time is estimated from distance (your drive's real speed isn't known), and only total SCU counts, not box shapes.
 - **CONTRACTS:** all open contracts and their objectives.
 - **LOGBOOK:** cargo sold and bought (SCU, commodity, aUEC; failed sales crossed out), rewards, shop purchases, finished /
   failed contracts, blueprints, and **"refinery order ready at …"** notices. The top bar shows where you are and this
@@ -412,9 +441,12 @@ Switch it on in Edge Board settings › Companion apps; the MINING page's Weapon
 What the panel reads from the game stays on your PC. It only goes online to download game data, and each has its own switch:
 
 - **Ship pictures, icons, mining data:** when you ask for them.
-- **List of places** (STASH, MY POSITION): once from the Star Citizen Wiki, the first time you use it.
+- **List of places** (STASH, HAULING, PINS, MY POSITION): once from the Star Citizen Wiki, the first time you use it.
 - **Parts of a ship** (the MFD's Diagnostics and Power): once per ship model from the Star Citizen Wiki. The Wiki sees which
   model was asked for (`ARGO_MOLE`), never the name you gave it.
+
+**READ POSITION** (off by default) looks at the game's top right corner while you use PINS; see *PINS*. Your pins and
+positions stay in the panel's `cache` folder on your PC.
 
 Like any website, those sites see your internet address when something is downloaded.
 

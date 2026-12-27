@@ -4,7 +4,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
 // applyFrame itself, lifted out of bridge.js, with a clock we control
 const src = fs.readFileSync(path.join(ROOT, 'bridge.js'), 'utf8'), code = src.slice(src.indexOf('const seenAt = {}'), src.indexOf('// ---------- gRPC over'));
 const clock = { now: () => clock.t, t: 1e6 }, state = { events: [], vehicle: null, weapons: null, actor: null, turret: null, game: null, life: null };
-const apply = new Function('state', 'SECTIONS', 'Date', 'let dirty; const log = () => { }, around = () => [];\n' + code + '\nreturn applyFrame;')(state, ['vehicle', 'weapons', 'actor', 'turret', 'game'], clock);
+const apply = new Function('state', 'SECTIONS', 'Date', 'let dirty, glStarted = false; const log = () => { }, around = () => [], guide = { forget() { } };\n' + code + '\nreturn applyFrame;')(state, ['vehicle', 'weapons', 'actor', 'turret', 'game'], clock);
 const actor = tc => ({ state: { tracked_contract: tc } }), title = () => (state.actor.state.tracked_contract.details || {}).title;
 apply({ actor: actor({ revision: 3, details: { title: 'Haul' } }), vehicle: { state: { name: 'MOLE' } } });
 clock.t += 50; apply({ actor: actor({ revision: 3 }) }); ok(title() === 'Haul', 'contract details are kept while the revision stays the same');
@@ -39,10 +39,10 @@ for (const [a, want] of [[['SEATED', 'PILOT'], 'flight'], [['SEATED', 'PILOT', '
 
 // tabs: GUNNER takes the place of FLIGHT + COMBAT, never on top of them
 const { scTabs } = require('../flags'), tabs = (loco, role, op, sort = true, pages = d.pages) => scTabs({ actor: { state: { locomotion: loco && 'ACTOR_LOCOMOTION_STATE_' + loco, crew_role: role && 'ACTOR_CREW_ROLE_' + role, operator_mode: op && 'ACTOR_OPERATOR_MODE_' + op } } }, pages, sort).map(p => p.id).join();
-ok(tabs('ON_FOOT') === 'foot,flight,combat,mining,salvage,haul,stash,ship', 'on foot: ON FOOT first, no GUNNER');
-ok(tabs('SEATED', 'PILOT') === 'flight,combat,foot,mining,salvage,haul,stash,ship', 'pilot: FLIGHT and COMBAT first, no GUNNER');
-ok(tabs('SEATED', 'GUNNER') === 'gunner,foot,mining,salvage,haul,stash,ship', 'gunner: GUNNER instead of FLIGHT and COMBAT');
-ok(tabs('SEATED', 'GUNNER', '', false) === 'foot,gunner,mining,salvage,haul,stash,ship', 'order switched off: same swap, usual order');
+ok(tabs('ON_FOOT') === 'foot,flight,combat,mining,salvage,pins,haul,stash,ship', 'on foot: ON FOOT first, no GUNNER');
+ok(tabs('SEATED', 'PILOT') === 'flight,combat,foot,mining,salvage,pins,haul,stash,ship', 'pilot: FLIGHT and COMBAT first, no GUNNER');
+ok(tabs('SEATED', 'GUNNER') === 'gunner,foot,mining,salvage,pins,haul,stash,ship', 'gunner: GUNNER instead of FLIGHT and COMBAT');
+ok(tabs('SEATED', 'GUNNER', '', false) === 'foot,gunner,mining,salvage,pins,haul,stash,ship', 'order switched off: same swap, usual order');
 ok(tabs('SEATED', 'GUNNER', '', true, d.pages.map(p => p.id === 'gunner' ? { ...p, hidden: true } : p)).startsWith('flight,combat'), 'GUNNER hidden: FLIGHT and COMBAT stay');
 { const o = JSON.parse(JSON.stringify(d)); delete o.version; o.pages = o.pages.filter(p => p.id !== 'gunner'); o.auto.GUNNER = o.auto.TURRET = 'combat';
   const n = custom.sanitize(o, PAGES); ok(n.pages.map(p => p.id).join().includes('combat,gunner,mining') && n.auto.GUNNER === 'gunner' && n.version === 2, 'an older saved layout gets GUNNER');

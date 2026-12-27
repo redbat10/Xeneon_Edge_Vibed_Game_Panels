@@ -123,6 +123,7 @@ function watchLocation(s) {
 }
 let lastXYZ = null;   // only here, in memory: never sent to a page, logged or saved
 function gotPosition(p) {
+  try { guide.fix(guide.fromChat([p.x, p.y, p.z], require('./flags').scSystem(state)), 'chat'); guide.nextLook = 0; guide.tick(); } catch (e) { log('guide:', e.message); }
   const pos = state.pos = { r: Math.hypot(p.x, p.y, p.z), t: Date.now() }; lastXYZ = p; lookAround(pos, p);
 }
 function lookAround(pos, p) {
@@ -347,6 +348,7 @@ async function checkGame() {
   if (checking) return; checking = true;   // a slow tasklist must not overlap the next check
   let r; try { r = MOCK ? !args.includes('--mock-idle') : await scRunning(); } finally { checking = false; }
   if (r === null || r === state.gameRunning) return;
+  if (state.gameRunning === false && r) shardNow = '';   // a new game: the old log's server says nothing
   state.gameRunning = r; dirty = true;
   if (r && !MOCK) {
     const exe = await scExePath();
@@ -476,6 +478,7 @@ function ensureGamelog(liveDir) {
     onChange: v => { state.log.gl = v; dirty = true; }, log });
 }
 // commodity codes -> names come with the mining data (Update mining data)
+const locateMark = (m, hint, marks) => { const d = require('./places').load(); return d && d.map ? require('./route').locate(m, d, hint, marks, HAUL.spots) : null; };
 const commodityName = g => { if (!COMMOD) COMMOD = ((require('./mining').load() || {}).commodities) || {}; return COMMOD[g] || null; };
 process.on('exit', () => { if (glStarted) try { gamelog.flush(); } catch { } });   // only after start() loaded the saved file, or an empty set would replace it
 
@@ -485,6 +488,7 @@ process.on('exit', () => { if (glStarted) try { gamelog.flush(); } catch { } });
 const gameLog = { file: null, pos: 0, partial: '' };
 function parseLogLines(text) {
   for (const line of text.split(/\r?\n/)) {
+    if (line.includes('<Join PU>')) { const j = /^<[\dT:.Z-]+> \[Notice\] <Join PU> address\[[^\]]*\] port\[\d+\] shard\[([\w.-]{3,60})\]/.exec(line); if (j) shardNow = j[1]; }   // which game server: pins belong to it
     if (!line.includes('<AttachmentReceived>')) continue;
     const m = line.match(/Player\[([^\]]*)\] Attachment\[[^,]*, ([^,\]]+), [^\]]*\].*?Port\[([^\]]+)\]/);
     if (!m) continue;
@@ -498,18 +502,19 @@ function parseLogLines(text) {
   }
 }
 function followGameLog() {
+  gameLog.caught = false;   // until this look has read it to the end
   const pick = pickChannel(); if (!pick) return;
   const f = path.join(SC_DIR, pick.ch, 'Game.log');
   ensureGamelog(path.join(SC_DIR, pick.ch));
   let st; try { st = fs.statSync(f); } catch { return; }
-  if (gameLog.file !== f || st.size < gameLog.pos) {           // new channel or the game started a fresh log
-    gameLog.file = f; gameLog.pos = 0; gameLog.partial = ''; gameLog.dec = null; state.log.helmet = null; dirty = true; gamelog.liveReset();
+  if (gameLog.file !== f || st.size < gameLog.pos || gameLog.ino !== st.ino) {           // new channel or the game started a fresh log
+    gameLog.file = f; gameLog.ino = st.ino; gameLog.caught = false; gameLog.pos = 0; gameLog.partial = ''; gameLog.dec = null; state.log.helmet = null; shardNow = ''; dirty = true; gamelog.liveReset();
   }
-  if (st.size === gameLog.pos) return;
+  gameLog.mtime = st.mtimeMs; if (st.size === gameLog.pos) { gameLog.caught = true; return; }
   const fd = fs.openSync(f, 'r');
   try {
     const len = Math.min(st.size - gameLog.pos, 8 << 20);   // 8 MB a pass: a huge log is caught up in small steps, the panel stays responsive
-    const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, gameLog.pos); gameLog.pos += len;
+    const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, gameLog.pos); gameLog.pos += len; gameLog.caught = gameLog.pos >= st.size;
     if (!gameLog.dec) gameLog.dec = new (require('string_decoder').StringDecoder)('utf8');   // a letter cut at the 8 MB edge stays whole
     const text = gameLog.partial + gameLog.dec.write(buf);
     const cut = text.lastIndexOf('\n');
@@ -522,6 +527,9 @@ function followGameLog() {
 }
 setInterval(() => { if (!MOCK) try { followGameLog(); } catch (e) { log('Game.log read error:', e.message); } }, 700);
 
+if (MOCK && opt('mock-log')) { let at = 0; setInterval(() => { try { const b = fs.readFileSync(opt('mock-log')); if (b.length > at) { ensureGamelog(null); gamelog.feed(b.toString('utf8', at)); at = b.length; } } catch { } }, 300); }   // tests: a log that grows
+
+let shardNow = '';   // the game server you're on, from the log
 // ---------- state ----------
 const state = {
   connected: false, mock: MOCK, channel: null, canTrigger: false, actions: [],
@@ -562,13 +570,14 @@ function applyFrame(f) {
   const tc = f.actor && f.actor.state && f.actor.state.tracked_contract;
   if (tc && tc.details) contractKept = { rev: tc.revision, details: tc.details };
   else if (tc && contractKept && contractKept.rev === tc.revision) tc.details = contractKept.details;
+  if (tc && tc.details && glStarted && glOn()) try { gamelog.tracked(tc.details); } catch (e) { log('gamelog error:', e.message); }
   if (f.events && f.events.events) {
     for (const e of f.events.events) {
       state.events.unshift({ t: now, type: e.type });
       const k = String(e.type || '').replace('GAME_EVENT_TYPE_ACTOR_', '');
       if (k === 'DOWNED' || k === 'DEAD') state.life = { is: k, t: now };
       else if (/^(SPAWN|RESPAWN|ENTER_SEAT|LEAVE_SEAT)$/.test(k)) state.life = null;   // up again
-      if (/^(SPAWN|RESPAWN)$/.test(k)) { state.arrived = state.pos = trip = null; state.dropped = false; }   // woke up somewhere else
+      if (/^(SPAWN|RESPAWN)$/.test(k)) { state.arrived = state.pos = trip = null; state.dropped = false; guide.forget(); }   // woke up somewhere else
     }
     state.events = state.events.slice(0, 8); dirty = true;
   }
@@ -755,6 +764,99 @@ const phases = ['ON_FOOT', 'FLIGHT', 'QUANTUM_NAVIGATION', 'COMBAT', 'MINING', '
 const clients = new Set();
 let deckSurface = null;   // what the panel shows that the Stream Deck can tap (deck-relay.js)
 
+// ---------- pins: places to find again, and the way back ----------
+const pins = require('./pins'), { Guide, place } = require('./guide'), eye = new (require('./eye').Eye)(log);
+pins.load(MOCK ? path.join(HERE, 'cache', 'pins-mock.json') : undefined);
+const system = () => require('./flags').scSystem(state), placesData = () => require('./places').load(), guideReads = () => CUSTOM.options.guideRead === true && CUSTOM.options.pins !== false;
+let mockEye = null;   // tests (--mock-eye): a made-up reading, 700 m from where the last pin was left, closing in
+if (MOCK && args.includes('--mock-eye')) { let n = 0; mockEye = () => { const x = 700 - 20 * n++, l = [532266, 472288 + Math.max(0, x), 708109]; return { root: [l[0] + 12850457093, l[1], l[2]], rows: [l], cam: [0, 0, 20] }; }; }
+const guide = new Guide({ now: Date.now, state: () => state, places: placesData, system, reading: guideReads, log,
+  eye: () => MOCK ? Promise.resolve(mockEye && mockEye()) : state.gameRunning ? eye.look() : (eye.why = 'front', Promise.resolve(null)), why: () => MOCK ? 'unreadable' : eye.why,
+  changed: () => { state.guide = guide.out; dirty = true; } });
+setInterval(() => { if (guide.pin) try { if (CUSTOM.options.pins === false || state.gameRunning === false) guide.stop(); else guide.tick(); } catch (e) { log('guide:', e.message); } }, 250).unref();
+const pinsMoved = () => { state.log.pins = (state.log.pins || 0) + 1; dirty = true; };
+let lastShip = null;   // what you last sat in: the name for a SHIP or VEHICLE pin
+setInterval(() => {
+  const v = state.vehicle && state.vehicle.state, seated = /SEATED$/.test(state.actor && state.actor.state && state.actor.state.locomotion || '');
+  if (v && seated && v.class_name && (!lastShip || lastShip.c !== v.class_name)) lastShip = { c: v.class_name, name: /_\d{6,}$|^[A-Z]{3,5}_/.test(v.name || '') ? '' : String(v.name || ''), ground: /GROUND|GRAVLEV|WHEEL|TRACK/i.test(v.type || '') };
+}, 2000).unref();
+setInterval(() => {   // wiped 30 minutes after you left the server they were made on
+  if (state.gameRunning === null || !MOCK && !state.gameRunning && !gameLog.caught) return;   // not known, or no log to say when you left: never wipe on a guess
+  if (!MOCK && !state.gameRunning) for (const k of new Set([shardNow, ''])) pins.left(k, gameLog.mtime, Date.now());
+  if (pins.tick(Date.now(), MOCK ? 'mock_shard' : state.gameRunning ? (gameLog.caught ? shardNow : '') : null)) { if (guide.pin && !pins.find(guide.pin.id)) guide.stop(); pinsMoved(); }
+}, 5000).unref();
+let dropping = false;
+async function dropPin() {   // the corner text when you allowed that (nothing is typed), else /showlocation
+  if (dropping) return { ok: false, message: 'Already saving a pin' }; dropping = true;
+  try {
+    const sys = system(), pause = ms => new Promise(r => setTimeout(r, ms)), gen0 = guide.gen; let me = null, src = '';
+    if (!placesData() || !placesData().map) await soon(require('./places').list().catch(e => log('places:', e.message)), 6000);   // needed to know the planet you stand on
+    // a reading that can't be right has to come twice, here as well. Asked again every time: you may switch reading off meanwhile
+    for (let i = 0, no = 0; i < 6 && !me && guideReads(); i++) {
+      const r = MOCK ? mockEye && mockEye() : await eye.look(); if (!guideReads() || gen0 !== guide.gen) break;
+      if (r) { const p = place(r, placesData(), sys); if (guide.fix({ ...p }, 'screen')) { me = p; src = 'screen'; } else await pause(400); }
+      else if (MOCK || eye.why === 'front') break; else if (eye.wait) await pause(400); else if (++no > 1) break;
+    }
+    if (gen0 !== guide.gen) return { ok: false, message: 'Not saved: you moved meanwhile. Try again' };
+    if (!me) {
+      const r = await press(SHOW_LOC); if (!r.ok) return { ok: false, message: r.message || 'The game gave no position' };
+      if (!MOCK && !lastXYZ) return { ok: false, message: 'The game gave no position' };
+      me = guide.fromChat(MOCK ? [6469015532, -3793790989, 708162] : [lastXYZ.x, lastXYZ.y, lastXYZ.z], sys || (MOCK ? 'nyx' : '')); src = 'chat';
+      if (gen0 !== guide.gen) return { ok: false, message: 'Not saved: you moved meanwhile. Try again' };
+    }
+    const near = require('./places').nearest({ x: me.root[0], y: me.root[1], z: me.root[2] }, me.sys), h = state.actor && state.actor.state && state.actor.state.location && state.actor.state.location.hierarchy || [], spot = h.length > 3 ? h[h.length - 1].display_name : '';
+    const out = pins.add({ sys: me.sys, root: me.root, body: me.body, loc: me.loc, rough: me.rough, near: spot || me.body || me.by || (near && near.here ? near.here.name + (near.here.km > 1 ? ', ' + near.here.km.toLocaleString('en-US') + ' km' : '') : '') });
+    if (out.ok) { log('pin saved from', src === 'screen' ? 'the corner text' : '/showlocation'); pinsMoved(); if (me.rough) out.message = src === 'screen' ? "Saved, but only roughly: the planet turns, and its own numbers in the corner couldn't be read" : "Saved, but planets turn: on the ground this only stays right with r_DisplayInfo 2 (see DIRECTIONS)"; }
+    return out;
+  } finally { dropping = false; }
+}
+async function pinAct(j) {
+  const op = String(j.op || ''); if (CUSTOM.options.pins === false) return { ok: false, message: 'PINS is switched off (customizer, Options)' };
+  if (op === 'drop') return dropPin();
+  if (op === 'guide') { const p = pins.find(j.id); if (!p) return { ok: false, message: 'That pin is gone' }; if (!placesData() || !placesData().map) require('./places').list().then(() => guide.pin && guide.tick()).catch(e => log('places:', e.message)); guide.start(p); return { ok: true }; }
+  if (op === 'stop') { guide.stop(); if (!dropping) eye.stop(); return { ok: true }; }
+  if (op === 'update') return press(SHOW_LOC);
+  if (op === 'reading') { if ((CUSTOM.options.guideRead === true) === (j.on === true)) return { ok: true }; CUSTOM = custom.save(HERE, { ...CUSTOM, options: { ...CUSTOM.options, guideRead: j.on === true } }, PAGES, true); dirtyLayout = true; if (!guideReads()) eye.stop(); else guide.nextLook = 0; return { ok: true }; }
+  const ship = lastShip && (lastShip.name || itemName('vehicle_name' + lastShip.c.replace(/_\d{5,}$/, '')) || lastShip.c.replace(/_\d{5,}$/, '').split('_').slice(1).join(' '));
+  const out = pins.act(op, op === 'type' ? { ...j, suggest: lastShip && (j.type === 'vehicle' ? lastShip.ground : j.type === 'ship' && !lastShip.ground) ? ship : '' } : j);
+  if (out.ok) { if (guide.pin && guide.pin.id === j.id) { const p = pins.find(j.id); if (p) guide.pin = p; else guide.stop(); } pinsMoved(); } return out;
+}
+// ---------- hauling: the best order ----------
+const HAUL_FILE = path.join(HERE, 'cache', MOCK ? 'haul-mock.json' : 'haul.json'); let HAUL = { used: 0, caps: {}, from: {}, to: {}, spots: [], ship: null };
+try { const h = JSON.parse(fs.readFileSync(HAUL_FILE, 'utf8')); HAUL = { used: Math.max(0, Number(h.used) || 0), caps: Object.assign(Object.create(null), h.caps), from: Object.assign(Object.create(null), h.from), to: Object.assign(Object.create(null), h.to), spots: (Array.isArray(h.spots) ? h.spots : []).filter(s => s && Array.isArray(s.p) && s.p.length === 3 && s.p.every(Number.isFinite) && typeof s.name === 'string').slice(-100), ship: h.ship && typeof h.ship.c === 'string' ? { c: h.ship.c.slice(0, 80), name: String(h.ship.name || '').slice(0, 80) } : null }; } catch { }
+const saveHaul = () => { try { fs.mkdirSync(path.dirname(HAUL_FILE), { recursive: true }); fs.writeFileSync(HAUL_FILE + '.tmp', JSON.stringify(HAUL)); fs.renameSync(HAUL_FILE + '.tmp', HAUL_FILE); } catch (e) { log('haul settings:', e.message); } };
+// a download the page shouldn't wait for: goes on without it after a moment, and the page asks again when it is there
+function soon(p, ms) { let late = false; return Promise.race([p.then(v => { if (late) { state.log.pl = (state.log.pl || 0) + 1; dirty = true; } return v; }), new Promise(r => setTimeout(() => { late = true; r(null); }, ms))]); }
+async function haulPlan(j) {
+  if (lastShip && !lastShip.ground && (!HAUL.ship || HAUL.ship.c !== lastShip.c)) { HAUL.ship = { c: lastShip.c, name: lastShip.name }; saveHaul(); }   // the ship you haul with: not the bike you just rode, and kept over a restart
+  if (!glOn()) return { ok: false, message: 'Reading the game log is switched off' };
+  if (!glStarted) return { ok: false, message: 'Still reading the game log' };
+  if ((!placesData() || !placesData().map) && CUSTOM.options.placeList !== false) await soon(require('./places').list().catch(e => log('places:', e.message)), 2500);   // first: the log's positions need it
+  let g = gamelog.summary(commodityName, locateMark); const num = v => Math.max(0, Math.min(100000, Math.round(Number(v)) || 0)), ship = HAUL.ship && require('./parts').clean(HAUL.ship.c) || '', ids = new Set(g.contracts.map(c => c.id));
+  if (j.cap !== undefined) { if (num(j.cap)) HAUL.caps[ship || 'any'] = num(j.cap); else delete HAUL.caps[ship || 'any']; }   // down to 0 = back to what the ship holds as sold
+  if (j.used !== undefined) HAUL.used = num(j.used);
+  const toKey = (c, at) => c + '|' + String(at || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80);
+  if (j.c && ids.has(j.c) && j.at) { const f = String(j.to || '').replace(/[<>"\u0000-\u001f]/g, '').slice(0, 60), k = toKey(j.c, j.at); if (f) HAUL.to[k] = f; else delete HAUL.to[k]; }
+  else if (j.c && ids.has(j.c)) { const f = String(j.from || '').replace(/[<>"\u0000-\u001f]/g, '').slice(0, 60), k = j.o ? j.c + '|' + String(j.o).slice(0, 120) : j.c; if (!j.o) for (const x of Object.keys(HAUL.from)) if (x.startsWith(j.c + '|')) delete HAUL.from[x]; if (f) HAUL.from[k] = f; else delete HAUL.from[k];
+    const c = g.contracts.find(x => x.id === j.c); if (f && f !== '-' && !j.o && c && c.pickSpot) { HAUL.spots = HAUL.spots.filter(s => s.p.join() !== c.pickSpot.join()); HAUL.spots.push({ p: c.pickSpot, name: f }); delete HAUL.from[k]; g = gamelog.summary(commodityName, locateMark); pinsMoved(); } }   // told once: this spot is known from now on
+  if (ids.size && (MOCK || gameLog.caught) && !g.backfill.running) for (const k of Object.keys(HAUL.from)) if (!ids.has(k.split('|')[0])) delete HAUL.from[k]; if (ids.size && (MOCK || gameLog.caught) && !g.backfill.running) for (const k of Object.keys(HAUL.to)) if (!ids.has(k.split('|')[0])) delete HAUL.to[k];
+  if (j.cap !== undefined || j.used !== undefined || j.c) saveHaul();
+  const sold = ship && CUSTOM.options.shipParts !== false ? await soon(require('./parts').cargo(ship).catch(() => null), 2500) : null, own = HAUL.caps[ship || 'any'], cap = own === undefined ? sold : own;
+  const picksOf = c => c.obj.filter(x => x.kind === 'pick' && !x.done && x.at), fromOf = (c, o) => { const f = HAUL.from[c.id + '|' + o.id] || !(c.dark && o.fromAt) && HAUL.from[c.id]; if (f) return f === '-' ? '' : f; if (c.pickUnknown || c.dark && !o.fromAt) return 'Pick-up not known'; const ps = picksOf(c); return o.fromAt ? (ps.some(x => x.at === o.fromAt) ? o.fromAt : '') : (ps[0] || {}).at || ''; };   // its pick-up is ticked off: it is aboard
+  const loads = g.contracts.flatMap(c => { const ps = picksOf(c), pl = n => (ps.find(x => x.at === n) || {}).place, l = c.obj.filter(o => o.kind === 'drop' && !o.done).map(o => { const to = HAUL.to[toKey(c.id, o.at)]; return { c: c.id, o: o.id, what: o.what, scu: Math.max(0, o.scu - (o.have || 0)), at: o.at, to: to || o.at, toPlace: to ? undefined : o.place, from: fromOf(c, o), fromPlace: pl(fromOf(c, o)), title: c.title, picks: ps.map(x => x.at), sure: ps.length < 2 || !!o.fromAt || !!HAUL.from[c.id] || !!HAUL.from[c.id + '|' + o.id] }; });
+    // several pick-ups and no word on what comes from where: every one of them still has to be visited
+    if (l.length && !HAUL.from[c.id]) for (const x of ps) if (!l.some(y => y.from === x.at)) l.push({ ...l[0], o: x.id, what: 'part of this load', scu: 0, visit: true, from: x.at, fromPlace: x.place }); return l; });
+  const lh = state.actor && state.actor.state && state.actor.state.location && state.actor.state.location.hierarchy || [], known = require('./route').finder(placesData());   // the most exact of these that is a known place
+  const here = [...lh.slice(1).reverse().map(x => x.display_name), state.pos && state.pos.here && state.pos.here.name, state.arrived && state.arrived.name, g.here && g.here.name].find(n => n && known(n, system())) || '';
+  const plan = await require('./route').planSoon({ loads, cap: cap ? Math.max(0, cap - HAUL.used) : null, here, near: system(), places: placesData() });
+  if (!plan) return haulPlan({});   // something changed meanwhile: all of it again, not half old and half new
+  // places the list doesn't know, and the ones you filled in: tap to say where that is
+  const where = []; for (const l of loads) if ((plan.lost.includes(l.to) || l.to !== l.at) && !where.some(w => w.c === l.c && w.at === l.at)) where.push({ c: l.c, at: l.at, to: l.to === l.at ? '' : l.to, title: l.title });
+  const bodies = {}; for (const [s, m] of Object.entries(placesData() && placesData().map || {})) bodies[s] = m.bodies.map(b => b[0]).sort();
+  return { ...plan, where, bodies, bare: g.contracts.filter(c => !c.obj.length).map(c => c.title), cap: cap || 0, used: HAUL.used, sold, ship: HAUL.ship ? !/^[A-Z]{3,5}_/.test(HAUL.ship.name) && HAUL.ship.name || ship.split('_').slice(1).join(' ') : '', here, noPlaces: !placesData() || !placesData().map,
+    contracts: [...new Set(loads.map(l => l.c))].map(c => ({ c, title: loads.find(l => l.c === c).title, from: [...new Set(loads.filter(l => l.c === c).map(l => l.from).filter(Boolean))].join(' + '), ask: !HAUL.from[c] && loads.some(l => l.c === c && l.from === 'Pick-up not known'), picks: loads.find(l => l.c === c).picks, loads: loads.filter(l => l.c === c && !l.visit).map(l => ({ o: l.o, what: l.what, scu: l.scu, from: l.from, sure: l.sure })), scu: loads.filter(l => l.c === c).reduce((n, l) => n + l.scu, 0) })) };
+}
+
 function publicState() {
   const lv = layoutVersion; return { ...state, channel, canTrigger: MOCK || canTrigger, layoutVersion: lv, stale: state.connected && Date.now() - state.lastFrameAt > 5000 };
 }
@@ -778,7 +880,7 @@ async function handle(req, res) {
   const hostOk = /^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '');
   // another website: it could never read an answer, now it doesn't even get one (your own address bar and the Edge Board are fine)
   if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-mode'] !== 'navigate') { res.writeHead(403); return res.end(); }
-  const acting = req.method !== 'GET' || /^\/api\/(tap|places|ship-parts)$/.test(url.pathname);   // these two can start a download
+  const acting = req.method !== 'GET' || /^\/api\/(tap|places|ship-parts|gamelog)$/.test(url.pathname);   // these can start a download
   if (!hostOk || (acting && req.headers['x-mfd'] !== '1')) { res.writeHead(403); return res.end('forbidden'); }
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/mfd.html')) {
     let buf; try { buf = fs.readFileSync(path.join(HERE, 'mfd.html')); } catch { res.writeHead(404); return res.end('mfd.html is missing: unzip the panel again'); }
@@ -866,7 +968,7 @@ async function handle(req, res) {
       runSnip(kind, mode).then(out => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); }); });
     return;
   }
-  if (req.method === 'GET' && ['/shared.js', '/flags.js', '/deck-relay.js'].includes(url.pathname)) {
+  if (req.method === 'GET' && ['/shared.js', '/flags.js', '/pins-ui.js', '/deck-relay.js'].includes(url.pathname)) {
     let buf; try { buf = fs.readFileSync(path.join(HERE, url.pathname.slice(1))); } catch { res.writeHead(404); return res.end(); }   // a missing file (partial copy) must not leave the page waiting
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
     return res.end(buf);
@@ -960,18 +1062,27 @@ async function handle(req, res) {
   if (req.method === 'GET' && url.pathname === '/api/gamelog') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     if (!glOn()) return res.end(JSON.stringify({ off: true }));
-    return res.end(JSON.stringify(gamelog.summary(commodityName)));
+    // ROUTE shows its stops in the best order
+    haulPlan({}).then(p => (p.steps || []).map(s => ({ at: s.at, sys: s.sys, via: s.via, ids: s.drop.map(x => x.c + '|' + x.o), part: [...s.drop, ...s.load].some(x => x.part), lines: [...s.drop.map(x => ['drop', x]), ...s.load.map(x => ['pick', x])].map(([kind, x]) => ({ kind, scu: x.scu, what: x.what })) }))).catch(e => { log('haul order:', e.message); return []; }).then(order => res.end(JSON.stringify({ ...gamelog.summary(commodityName, locateMark), order }))).catch(e => { log('hauling page:', e.message); res.destroy(); });
+    return;
   }
   // STASH page: refinery orders, ores, wanted minerals (stash.js) plus what the game log knows
   if (req.method === 'GET' && url.pathname === '/api/stash') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    const g = glOn() ? gamelog.summary(commodityName) : null;
+    const g = glOn() ? gamelog.summary(commodityName, locateMark) : null;
     return res.end(JSON.stringify({ ...stash.summary(g), blueprints: g ? g.bpList : [], here: g && g.here, gameLog: !!g }));
   }
   if (req.method === 'POST' && url.pathname === '/api/stash') {
     let body = ''; req.on('data', d => { body += d; if (body.length > 20000) req.destroy(); });
     req.on('end', () => { let out; try { const j = JSON.parse(body || '{}'); out = stash.act(String(j.op || ''), j); } catch (e) { out = { ok: false, message: e.message }; }
       if (out.ok) { state.log.st = (state.log.st || 0) + 1; dirty = true; }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); });
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/api/pins') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); return res.end(JSON.stringify({ ...pins.list(Date.now()), reading: CUSTOM.options.guideRead === true, off: CUSTOM.options.pins === false })); }
+  if (req.method === 'POST' && (url.pathname === '/api/pins' || url.pathname === '/api/haul-plan')) {
+    let body = ''; req.on('data', d => { body += d; if (body.length > 4000) req.destroy(); });
+    req.on('end', async () => { let out; try { const j = JSON.parse(body || '{}') || {}; out = url.pathname === '/api/pins' ? await pinAct(j) : await haulPlan(j); } catch (e) { out = { ok: false, message: e.message }; log('pins/haul:', e.message); }
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); });
     return;
   }
@@ -1005,8 +1116,9 @@ async function handle(req, res) {
     req.on('end', async () => {
       let out;
       try {
-        if (url.pathname === '/api/custom') { CUSTOM = custom.save(HERE, JSON.parse(body || '{}'), PAGES); out = { ok: true }; log('Customisation saved'); }
-        else if (url.pathname === '/api/custom/reset') { custom.reset(HERE); CUSTOM = custom.load(HERE, PAGES); out = { ok: true }; log('Customisation reset to defaults'); }
+        if (url.pathname === '/api/custom') { const d = JSON.parse(body || '{}'); if (d && d.options && d.options.guideRead === undefined) d.options.guideRead = CUSTOM.options.guideRead;   // not touched in the editor: what the panel says counts
+          CUSTOM = custom.save(HERE, d, PAGES); if (!guideReads()) eye.stop(); out = { ok: true }; log('Customisation saved'); }
+        else if (url.pathname === '/api/custom/reset') { custom.reset(HERE); CUSTOM = custom.load(HERE, PAGES); if (!guideReads()) eye.stop(); out = { ok: true }; log('Customisation reset to defaults'); }
         else if (url.pathname === '/api/export-icue') out = await require('./icue-export').build(HERE, PORT, log);
         else if (url.pathname === '/api/export-keys') { const pk = pickChannel(); out = pk ? require('./tools/export-sc-keys').exportKeys(SC_DIR, pk.ch, undefined, custom.actionsUsed(CUSTOM)) : { ok: false, message: 'Star Citizen not found' }; }
         else {   // show an exported file in Explorer (fixed paths only)
@@ -1047,5 +1159,5 @@ ensureBindings();
 getSender(); // start the key sender now so the first tap is instant
 checkGame();
 if (MOCK) mockLoop(); else streamLoop();
-process.on('exit', () => { if (sender) sender.stop(); });
+process.on('exit', () => { if (sender) sender.stop(); eye.stop(); });
 process.on('SIGINT', () => process.exit(0));

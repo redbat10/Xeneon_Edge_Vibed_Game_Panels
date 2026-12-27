@@ -37,15 +37,30 @@ function stops(lists) {
   for (const [k, s] of Object.entries(out)) s.main = s.main.map(n => seen[n].length > 1 ? n + ' (' + k[0].toUpperCase() + k.slice(1) + ')' : n);
   return out;
 }
-async function list() { const d = load(); if (d && d.stops) return d.stops; if (Date.now() - failedAt < 10 * 60e3) return null; await update(); return data.stops; }   // an older download has no list yet
+// for PINS and the hauling order: { nyx: { bodies: [[name, x, y, z]], jumps: [[name, planet or '', x, y, z]], more: [...] } }
+// jumps = places the star map finds and you can jump to; more = the rest that has a name. On a planet the numbers are the planet's own:
+// they turn with it. microTech's list is half a turn off (checked against VerseTime's measured places; every other planet matches)
+const HALF = new Set(['microTech']);
+function map(lists) {
+  const out = Object.create(null), all = lists.flat().filter(Boolean), by = new Map(all.map(p => [p.uuid, p]));
+  for (const p of all) {
+    if (!SYSTEMS.includes(p.system) || ![p.x, p.y, p.z].every(Number.isFinite)) continue; const n = String(p.name || '').slice(0, 60); if (!n || JUNK.test(n) || p.type === 'Star') continue;
+    const s = out[p.system] = out[p.system] || { bodies: [], jumps: [], more: [] }, up = by.get(p.parent_uuid), r = Math.round;
+    if (/^(Planet|Moon)$/.test(p.type)) { s.bodies.push([n, r(p.x), r(p.y), r(p.z)]); continue; }
+    const ground = up && /^(Planet|Moon)$/.test(up.type) && /^(Outpost|LandingZone|PointOfInterest)/.test(p.type), k = ground && HALF.has(up.name) ? -1 : 1;
+    (p.qt_valid && !p.hidden ? s.jumps : s.more).push(ground ? [n, up.name, r((p.x - up.x) * k), r((p.y - up.y) * k), r(p.z - up.z)] : [n, '', r(p.x), r(p.y), r(p.z)]);
+  }
+  return out;
+}
+async function list() { const d = load(); if (d && d.stops && d.map) return d.stops; if (Date.now() - failedAt < 10 * 60e3) return d && d.stops || null; try { await update(); } catch (e) { if (d && d.stops) return d.stops; throw e; } return data.stops; }   // an older download has no list yet
 function load() { if (!data) try { data = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { } return data; }
 async function update() {
   if (busy) return busy;
   busy = (async () => {
     const lists = await Promise.all(SYSTEMS.map(async s => { const l = (await require('./net').getJson(URL_ + s, { max: 20e6 })).data; if (!Array.isArray(l) || l.length < LEAST[s] || l.length > 20000) throw new Error('the list for ' + s + ' looks incomplete'); return l; }));
     const places = build(lists); if (places.length < 300) throw new Error('places look incomplete (' + places.length + ')');
-    fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify({ places, stops: stops(lists) })); fs.renameSync(FILE + '.tmp', FILE);
-    data = { places, stops: stops(lists) }; return places.length;
+    fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify({ places, stops: stops(lists), map: map(lists) })); fs.renameSync(FILE + '.tmp', FILE);
+    data = { places, stops: stops(lists), map: map(lists) }; return places.length;
   })();
   try { const n = await busy; failedAt = 0; return n; } catch (e) { failedAt = Date.now(); throw e; } finally { busy = null; }   // offline: not again for 10 minutes, unless you press Update data
 }
@@ -58,4 +73,4 @@ function nearest(pos, system) {
 }
 // what lies around a place you jumped to: Checkmate -> PYR2 L4
 function around(name, system) { const d = load(), p = d && d.places.find(x => x[1] === system && x[0].toLowerCase() === String(name || '').toLowerCase()); return p ? nearest({ x: p[3], y: p[4], z: p[5] }, system).near : []; }
-module.exports = { build, stops, list, load, update, nearest, around, set: d => { data = d; } };
+module.exports = { build, stops, map, list, load, update, nearest, around, set: d => { data = d; } };

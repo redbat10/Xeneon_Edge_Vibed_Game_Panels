@@ -16,7 +16,7 @@ const path = require('path');
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
 // a line is only looked at when it contains one of these
-const MARK_RE = /Added notification "|<ObjectiveUpserted>|<EndMission>|<MissionEnded>|SendCommodity(?:Sell|Buy)Request|Commodity Transaction Response Error|SShopBuyRequest|<RequestLocationInventory>|<Query Inventory>|<Update Inventory Location>|<AccountLoginCharacterStatus_Character>|OnClientSpawned|<Add Inventory Management Move>/;
+const MARK_RE = /Added notification "|<CLocalMissionPhaseMarker::CreateMarker>|<ObjectiveUpserted>|<EndMission>|<MissionEnded>|SendCommodity(?:Sell|Buy)Request|Commodity Transaction Response Error|SShopBuyRequest|<RequestLocationInventory>|<Query Inventory>|<Update Inventory Location>|<AccountLoginCharacterStatus_Character>|OnClientSpawned|<Add Inventory Management Move>/;
 const TS_RE = /^<(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)>/;
 
 // ---------------------------------------------------------------- background reader (worker thread)
@@ -59,7 +59,7 @@ const CAP = { events: 600, trades: 600, moves: 5000, sessions: 80 };
 const ZERO = '00000000-0000-0000-0000-000000000000';
 function fresh() {
   return { v: 2, owner: null, done: {}, last: {}, lastN: {}, sessions: {}, cur: null, contracts: {}, events: [], trades: [], moves: [],
-    locNames: {}, here: null, zone: null, manual: {}, blueprints: {} };
+    locNames: {}, here: null, zone: null, manual: {}, blueprints: {}, marks: {} };
 }
 let M = fresh(), version = 0, saveTimer = null, onChange = () => { }, logf = () => { };
 let backfill = { running: false, files: 0, doneFiles: 0, started: 0, finished: 0 };
@@ -71,6 +71,9 @@ function load() {
   let raw; try { raw = fs.readFileSync(FILE, 'utf8'); } catch { return; }   // no file yet
   try { const j = JSON.parse(raw.replace(/^\uFEFF/, '')), f = fresh(); if (!j || j.v !== 2) return; const m = Object.assign(fresh(), j);
     for (const k of Object.keys(f)) if (f[k] && typeof f[k] === 'object' && (!m[k] || typeof m[k] !== 'object' || Array.isArray(f[k]) !== Array.isArray(m[k]))) throw new Error('wrong ' + k);
+    for (const [k, x] of Object.entries(m.marks)) {   // damaged entries would stop the whole page
+      if (!x || typeof x.t !== 'string' || !x.o || typeof x.o !== 'object' || !Array.isArray(x.q)) { delete m.marks[k]; continue; }
+      for (const [o, y] of Object.entries(x.o)) if (!y || !Array.isArray(y.p) || y.p.length !== 3 || !y.p.every(Number.isFinite)) delete x.o[o]; }
     M = m; }
   catch (e) { try { fs.copyFileSync(FILE, FILE + '.damaged'); } catch { } logf('gamelog file could not be used (' + e.message + '), copy kept: reading the logs again'); }
 }
@@ -101,11 +104,12 @@ function addEvent(e) {
 function rebuildSeen() { seenKey.clear(); for (const e of M.events) seenKey.add(evKey(e)); }
 
 // "Deliver 0/7 SCU of Aluminum to Levski" -> parts the hauling page can use
+const qty = s => Math.min(+s, 100000);   // no ship holds more: a silly number must not keep the planner busy
 function objectiveParts(text) {
   let m = /^Deliver (\d+)\s*\/\s*(\d+) SCU of (.+?) to (.+)$/i.exec(text);
-  if (m) return { kind: 'drop', have: +m[1], scu: +m[2], what: clip(m[3], 60), at: clip(m[4], 80) };
+  if (m) return { kind: 'drop', have: qty(m[1]), scu: qty(m[2]), what: clip(m[3], 60), at: clip(m[4], 80) };
   m = /^(?:Collect|Pick ?up|Retrieve|Load|Acquire)\s+(?:(\d+)\s*(?:\/\s*(\d+))?\s*SCU of\s+)?(.+?)\s+(?:from|at)\s+(.+)$/i.exec(text);
-  if (m) return { kind: 'pick', scu: m[2] ? +m[2] : m[1] ? +m[1] : null, what: clip(m[3], 60), at: clip(m[4], 80) };
+  if (m) return { kind: 'pick', scu: m[2] ? qty(m[2]) : m[1] ? qty(m[1]) : null, what: clip(m[3], 60), at: clip(m[4], 80) };
   m = /^(?:Go to|Travel to|Head to|Return to|Deliver .+? to)\s+(.+)$/i.exec(text);
   if (m) return { kind: 'go', at: clip(m[1], 80) };
   return { kind: 'other' };
@@ -120,9 +124,24 @@ function contract(id, t, s) {
   return c;
 }
 
+// where a contract's pick-ups and drop-offs are: the game logs a position (no name) for each when you accept it. Comes just BEFORE the
+// "Contract Accepted" line, also for contracts that aren't yours, so they are kept apart and only used for contracts you have
+function mark(raw, t) {
+  const m = /missionId \[([0-9a-f-]{36})\].*?contract \[([^\]]*)\].*?objectiveId \[((?:pickup|dropoff)_[\w-]{1,80})\], markerEntityId \[(\d+)\], zoneHostId \[(\d+)\], position \[x: (-?[\d.]+), y: (-?[\d.]+), z: (-?[\d.]+)\]/.exec(raw); if (!m) return;
+  const k = M.marks[m[1]] || (M.marks[m[1]] = { t, def: clip(m[2], 100), o: {}, e: 0, q: [] }); if (+m[4] <= k.e) return; k.e = +m[4]; const more = m[3][0] === 'p' && k.q.length < 400 && Date.parse(t) - Date.parse(k.t) < 5000; if (more) k.q.push(m[3]);
+  if (k.o['m_' + m[3]] || Object.keys(k.o).length >= 40) { if (more && M.contracts[m[1]]) changed(); return; }   // the repeats say which cargo is where
+  k.o['m_' + m[3]] = { h: m[5], p: [+m[6], +m[7], +m[8]] }; const ids = Object.keys(M.marks); if (ids.length > 80) for (const i of ids.sort((a, b) => M.marks[a].t.localeCompare(M.marks[b].t)).slice(0, ids.length - 80)) if (!M.contracts[i] || M.contracts[i].end) delete M.marks[i]; if (M.contracts[m[1]]) changed(); else if (!backfill.running) save();   // other contracts' spots are no news for the page
+}
+// which cargo is at which pick-up: after naming each pick-up once, the game repeats one pick-up per cargo line, in the order of the
+// lines (seen: Levski, Tressler, Tressler, Tressler for four lines). Used only when that pattern is exact -> [pick-up per line] or null
+function pickPerLine(q, n) {
+  const all = [...new Set(q)], r = q.slice(); for (const a of all) r.splice(r.indexOf(a), 1);
+  return all.length > 1 && n > 1 && r.length >= n && r.length % n === 0 && r.every((x, i) => x === r[i % n]) && all.every(a => r.slice(0, n).includes(a)) ? r.slice(0, n) : null;
+}
 function line(raw, key) {
   const tm = TS_RE.exec(raw); if (!tm) return;
   const t = tm[1];
+  if (raw.includes('CreateMarker>')) return mark(raw, t);   // also from lines read before: a spot counts once, and a panel updated in the middle of a session has them all
   if (key) {
     let p = pass.get(key); if (!p) pass.set(key, p = { t: M.last[key] || null, left: (M.last[key] && M.lastN[key]) || 0 });
     if (M.last[key] && t < M.last[key]) return;            // already read (a restarted bridge re-reads the live log)
@@ -144,7 +163,7 @@ function line(raw, key) {
       const c = contract(mid, t, key); c.title = clip(x[2], 120);
       if (x[1] === 'Accepted') { if (!c.end && !c.acc) { c.acc = 1; addEvent({ t, k: 'accepted', x: c.title }); } }   // once, even if re-announced
       else { const end = { Complete: 'done', Failed: 'failed', Withdrawn: 'withdrawn' }[x[1]];
-        if (!c.end || c.end === 'expired') { c.end = end; c.endT = t; }
+        if (!c.end || c.end === 'expired') { c.end = end; c.endT = t; untwin(c); }
         if (!c.ev) { c.ev = 1; addEvent({ t, k: c.end, x: c.title }); } }
       return changed();
     }
@@ -181,13 +200,13 @@ function line(raw, key) {
     if (!mine) return;
     const c = M.contracts[m[1]]; if (!c) return;
     const end = { Complete: 'done', Fail: 'failed', Abandon: 'abandoned', Deactivate: 'expired' }[m[2]] || 'ended';
-    if (!c.end || (c.end === 'expired' && end === 'done')) { c.end = end; c.endT = t; changed(); }
+    if (!c.end || (c.end === 'expired' && end === 'done')) { c.end = end; c.endT = t; untwin(c); changed(); }
     if (!c.ev && c.title && end !== 'done') { c.ev = 1; addEvent({ t, k: end, x: c.title }); }   // 'done' is logged by the Contract Complete notice that follows
     return;
   }
   if ((m = /<MissionEnded>.*?mission_id ([0-9a-f-]+) - mission_state MISSION_STATE_(\w+)/.exec(raw))) {
     const c = M.contracts[m[1]]; if (!c || c.end) return;
-    c.end = { COMPLETED: 'done', FAILED: 'failed', EXPIRED: 'expired', WITHDRAWN: 'withdrawn' }[m[2]] || 'ended'; c.endT = t; return changed();
+    c.end = { COMPLETED: 'done', FAILED: 'failed', EXPIRED: 'expired', WITHDRAWN: 'withdrawn' }[m[2]] || 'ended'; c.endT = t; untwin(c); return changed();
   }
   if ((m = /SendCommodity(Sell|Buy)Request.*?shopName\[([^\]]*)\].*?(?:amount|price)\[([\d.]+)\].*?resourceGUID\[([0-9a-f-]+)\].*?quantity\[([\d.]+)( cSCU)?\]/.exec(raw))) {
     if (!mine) return;
@@ -312,10 +331,19 @@ function openContracts() {
   const ownerOk = c => { const s = M.sessions[c.s] || {}; return !M.owner || !s.owner || s.owner === M.owner; };
   return Object.values(M.contracts).filter(c => !c.end && ownerOk(c) && (c.seen === cur || (!settled && prev && c.seen === prev)));
 }
-function summary(commodityName = () => null) {
+function summary(commodityName = () => null, locate = null) {
   const open = openContracts().sort((a, b) => a.t.localeCompare(b.t));
   const contracts = open.map(c => ({ id: c.id, title: c.title, t: c.t,
-    obj: Object.values(c.obj).filter(o => !o.gone).map(o => ({ ...o, done: o.done || !!M.manual[c.id + '|' + o.id], manual: !o.done && !!M.manual[c.id + '|' + o.id] })) }));
+    obj: Object.values(c.obj).filter(o => !o.gone && !(o.live && fromLog(c))).map(o => ({ ...o, done: o.done || !!M.manual[c.id + '|' + o.id], manual: !o.done && !!M.manual[c.id + '|' + o.id] })) }));
+  if (locate) for (const c of contracts) {   // add the pick-ups, and where the drop-offs are
+    const k = M.marks[c.id]; if (!k) continue; const hint = k.def + ' ' + c.obj.map(o => o.at || '').join(' '), at = Object.entries(k.o).map(([id, m]) => ({ id: id.slice(2), h: m.h, place: locate(m, hint, M.marks) })), drops = at.filter(x => x.id.startsWith('dropoff_') && x.place);
+    for (const o of c.obj) { if (o.kind !== 'drop') continue; const g = o.id.replace(/_\d+$/, ''), d = drops.find(x => x.id === o.id) || drops.find(x => x.id.replace(/_\d+$/, '') === g) || (o.live && drops.length === 1 ? drops[0] : null); if (!d) continue; o.place = d.place; if (/^(Stanton|Pyro|Nyx) System$/i.test(o.at || '')) o.at = d.place.name; }
+    const what = [...new Set(c.obj.filter(o => o.kind === 'drop' && !o.done).map(o => o.what))].join(', '), ups = at.filter(x => x.id.startsWith('pickup_')), named = [];
+    const lines = c.obj.filter(o => o.kind === 'drop' && !o.live).sort((x, y) => (+(/\d+$/.exec(x.id) || [0])[0]) - (+(/\d+$/.exec(y.id) || [0])[0])), per = pickPerLine(k.q || [], lines.length); if (per) lines.forEach((o, i) => { const u = ups.find(x => x.id === per[i]); if (u && u.place) o.fromAt = u.place.name; });
+    const whatAt = n => { const l = c.obj.filter(o => o.kind === 'drop' && !o.done && o.fromAt === n).map(o => (o.scu ? o.scu + ' SCU ' : '') + o.what); return l.length ? l.join(', ') : ''; };
+    for (const u of ups) if (u.place && !named.some(n => n.at === u.place.name)) { const man = !!M.manual[c.id + '|' + u.id]; named.push({ id: u.id, text: 'Pick up at ' + u.place.name, t: c.t, done: man || !what, gone: false, kind: 'pick', scu: null, what, at: u.place.name, place: u.place, manual: man, mark: 1 }); }
+    if (!c.obj.some(o => o.kind === 'pick')) c.obj.unshift(...named.map(n => ({ ...n, what: whatAt(n.at) || (named.length > 1 ? 'part of: ' + n.what : n.what) }))); const dark = ups.filter(u => !u.place); c.pickUnknown = ups.length > 0 && !named.length && !c.obj.some(o => o.kind === 'pick'); c.dark = named.length ? dark.length : 0; if ((c.pickUnknown || c.dark) && dark.length === 1 && Math.hypot(...k.o['m_' + dark[0].id].p) > 20) c.pickSpot = k.o['m_' + dark[0].id].p;
+  }
   // stops: every place a hauling objective names, pickups before drop-offs, the place you are at first
   const here = M.here && M.here.name ? M.here.name.toLowerCase() : '';
   const stops = new Map();
@@ -345,8 +373,26 @@ function summary(commodityName = () => null) {
     bpList: Object.values(M.blueprints).sort((a, b) => b.t.localeCompare(a.t)).slice(0, 400),
   };
 }
+// the contract you track, from the live feed. Some contracts never get their objectives into the game log: then this is the only
+// place that says what to deliver. The feed uses another id than the log, so they are matched by title.
+const plainTitle = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), fromLog = c => Object.values(c.obj).some(o => !o.live);
+// one of several contracts with the same title ended: what was filled in for the others may have belonged to it. They fill in again when you track them
+function untwin(c) { if (!c.twin) return; for (const x of Object.values(M.contracts)) if (x !== c && x.twin && !x.end && plainTitle(x.title) === plainTitle(c.title)) { for (const [k, o] of Object.entries(x.obj)) if (o.live) delete x.obj[k]; delete x.feed; delete x.feedDone; delete x.twin; } asked = ''; }
+let asked = '';   // this comes with every live update: the same again needs no work
+function tracked(d) {
+  const text = clip(d && d.current_objective && d.current_objective.text, 140).trim(), id = clip(d && d.contract_id, 60), title = plainTitle(d && d.title); if (!text || !title || !id || backfill.running) return false;
+  const q = [id, text, d.objectives_completed, version].join('|'); if (q === asked) return false; asked = q;
+  const open = openContracts().filter(c => plainTitle(c.title) === title), known = open.find(x => x.feed === id), bare = s => String(s || '').replace(/\d+\s*\/\s*(?=\d)/, '');
+  if (!known && open.some(x => fromLog(x) && Object.values(x.obj).some(o => bare(o.text) === bare(text)))) return false;   // that one is in the log already, not its twin
+  const free = open.filter(x => !x.feed && !fromLog(x)).sort((a, b) => a.t.localeCompare(b.t)), c = known || free[0]; if (!c || fromLog(c)) return false;
+  if (!known && free.length > 1) for (const x of free) x.twin = 1;   // same title, no telling which is which: sorted out when one of them ends (untwin)
+  let h = 5381; for (const ch of text.replace(/\d+\s*\/\s*(?=\d)/, '')) h = (h * 33 ^ ch.charCodeAt(0)) >>> 0;
+  const oid = 'live_' + h.toString(16), k = 'o_' + oid, done = Number(d.objectives_completed) || 0, old = c.obj[k]; if (old && old.text === text && c.feed === id && c.feedDone === done) return false;
+  if (done > (c.feedDone || 0)) for (const o of Object.values(c.obj)) if (o.live && o.id !== oid) o.done = true;   // it moved on to the next one
+  c.feed = id; c.feedDone = done; c.obj[k] = { ...(old || { id: oid, t: new Date().toISOString(), done: false, gone: false, live: 1 }), text, ...objectiveParts(text) }; changed(); return true;
+}
 function setManual(cid, oid, on) {
-  if (!/^[0-9a-f-]{36}$/.test(cid) || !M.contracts[cid] || !M.contracts[cid].obj['o_' + oid]) return false;
+  if (!/^[0-9a-f-]{36}$/.test(cid) || !M.contracts[cid] || !M.contracts[cid].obj['o_' + oid] && !(M.marks[cid] && M.marks[cid].o['m_' + oid])) return false;
   const k = cid + '|' + oid; if (on) M.manual[k] = 1; else delete M.manual[k];
   changed(); return true;
 }
@@ -357,4 +403,4 @@ function start(opts) {
 }
 function flush() { clearTimeout(saveTimer); saveTimer = null; try { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(M)); fs.renameSync(FILE + '.tmp', FILE); } catch { } }
 
-module.exports = { startBackfill, start, feed, liveReset, summary, setManual, flush, objectiveParts, MARK_RE, _line: line, _state: () => M, _reset: () => { M = fresh(); rebuildSeen(); } };
+module.exports = { startBackfill, start, feed, liveReset, summary, tracked, setManual, flush, objectiveParts, MARK_RE, _line: line, _state: () => M, _reset: () => { asked = ''; M = fresh(); rebuildSeen(); } };

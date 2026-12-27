@@ -4,7 +4,8 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
 
 **House rules any change must keep:**
 - **Screen reading only pre-fills.** Nothing is saved until the user checks it and taps SAVE / ADD ALL, and a scan only
-  starts from a user tap. Nothing watches the screen.
+  starts from a user tap. The one exception is PINS' READ POSITION: off by default, only the top right corner, only while a
+  pin is followed or dropped with the game in front, never saved or sent. Nothing else watches the screen.
 - **No game-server reading, no game memory reading,** and no changes to game files while Star Citizen is running.
   Local `Game.log` reading and the official telemetry are fine.
 - **Everything stays local.** No uploads, and no new online service without asking.
@@ -23,8 +24,9 @@ Pull requests are welcome for anything here. Open an issue first if you want to 
 - [ ] **Digit shapes for 2, 6, 7 and 9.** `ocr-digits-seed.json` only has 0, 1, 3, 4, 5 and 8, taken from one completed
   work order. A cropped screenshot of a refinery screen showing the others (quality/yield columns) would let them be added.
   Until then those digits fall back to the general reader and show orange.
-- [ ] **One normal hauling contract:** check whether pick-up objectives and SCU per stop show up in `Game.log` the way
-  the HAULING ROUTE view expects. (`gamelog.js`)
+- [ ] **READ POSITION at other resolutions, HDR and UI settings.** Only tried on 5120 × 1440. (`eye.js`, `eye.ps1`)
+- [ ] **Two open contracts with exactly the same title** and no objectives in the log: which is which is a guess until one of
+  them ends. (`tracked` in `gamelog.js`)
 
 ## Features not built yet
 - [ ] **Load order / placement planner (hauling):**

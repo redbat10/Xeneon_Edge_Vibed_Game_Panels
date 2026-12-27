@@ -34,7 +34,7 @@
       .filter(k => k.label !== '?' || k.g === 'Keypad');
     keys.sort((a, b) => order(a.g) - order(b.g) || a.i - b.i);
     const title = formOpen ? (short(form.querySelector('h3')) || 'FORM') : '';
-    const pages = (typeof LAYOUT !== 'undefined' ? scTabs(S, LAYOUT, false) : []).map(p => ({ id: p.id, label: p.label, icon: p.icon || '' }));
+    const pages = (typeof LAYOUT !== 'undefined' ? tabsNow(false) : []).map(p => ({ id: p.id, label: p.label, icon: p.icon || '' }));
     return { list, surface: { id: ID, win: WIN, mode: formOpen ? 'form' : 'page', title, page: typeof page !== 'undefined' ? page : '', auto: typeof manualUntil !== 'undefined' ? Date.now() > manualUntil : true, pages, keys } };
   }
   async function tick() {

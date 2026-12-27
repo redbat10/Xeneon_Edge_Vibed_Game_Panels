@@ -229,7 +229,7 @@
   #main { min-height: 0; overflow: hidden; } #groups { overflow: hidden; }
   /* info window: nothing to tap. Forms and STASH show what you picked and typed; the keys for it are on the Stream Deck */
   body.info #sform .pad, body.info #sform .fbtns, body.info #sform .x, body.info #sform .chip:not(.on), body.info #sform [data-fp],
-  body.info #groups .subtab:not(.on), body.info #groups [data-sf], body.info #groups [data-so] { display: none !important; }
+  body.info #groups .subtab:not(.on), body.info #groups [data-sf], body.info #groups [data-so], body.info #groups [data-from], body.info #groups [data-where], body.info #groups [data-load], body.info #groups [data-cap], body.info #groups .pinsui .pb { display: none !important; }
   body.info #sform .chip.on, body.info #groups .subtab.on { pointer-events: none; }
   body.info.btnpage { grid-template-rows: auto minmax(0, 1fr); }
   body.info.btnpage #main { grid-column: 2 / 4; grid-row: 1; padding-bottom: 0; } body.info.btnpage #groups { display: none; }
@@ -254,6 +254,7 @@
   .money b { font-size: 15px; letter-spacing: 0; margin-left: 5px; font-variant-numeric: tabular-nums; } b.pos { color: var(--ok) !important; } b.neg { color: var(--warn) !important; }
   .hmsg { margin: auto; text-align: center; font-size: 18px; color: var(--hi); max-width: 680px; line-height: 1.5; } .hmsg .small { font-size: 13px; }
   .stops { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px; overflow: hidden; align-content: start; min-height: 0; }
+  .sysl { grid-column: 1 / -1; display: flex; justify-content: space-between; color: var(--acc); border-bottom: 2px solid var(--acc); font-size: 16px; font-weight: 700; letter-spacing: .14em; padding: 6px 2px 3px; } .sysl span { font-size: 12px; opacity: .8; }
   .stop { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 7px 10px 4px; }
   .stop.here { border-color: var(--acc); box-shadow: inset 0 0 18px var(--accA, rgba(53,196,255,.18)); } .stop.done { opacity: .45; }
   .stop h4 { margin: 0 0 4px; display: flex; justify-content: space-between; gap: 8px; font-size: 16px; color: var(--hi); font-weight: 600; }
@@ -295,7 +296,7 @@
 <div id="sform"></div>
 
 <script src="/shared.js"></script>
-<script src="/flags.js"></script>
+<script src="/flags.js"></script><script src="/pins-ui.js"></script>
 <script src="/deck-relay.js" defer></script>
 <script>
 'use strict';
@@ -320,10 +321,12 @@ async function loadLayout() {
   return true;
 }
 
+// the tabs you have now: PINS can be switched off
+const tabsNow = roles => scTabs(S, LAYOUT, roles).filter(p => p.kind !== 'pins' || opt('pins'));
 function renderRail() {
   if ($('tabs') && $('tabs')._down) { $('tabs')._redo = renderRail; return; }   // never redraw under a finger: wait for the lift
   const keep = $('tabs') ? $('tabs').scrollTop : 0;
-  $('rail').innerHTML = `<div class="more" id="moreUp">▲</div><div id="tabs">` + scTabs(S, LAYOUT, opt('roleTabs')).map(p => `<div class="tab${p.id === page ? ' on' : ''}" data-p="${esc(p.id)}">${icon(p.icon)}<span>${esc(p.label)}</span></div>`).join('')
+  $('rail').innerHTML = `<div class="more" id="moreUp">▲</div><div id="tabs">` + tabsNow(opt('roleTabs')).map(p => `<div class="tab${p.id === page ? ' on' : ''}" data-p="${esc(p.id)}">${icon(p.icon)}<span>${esc(p.label)}</span></div>`).join('')
     + `</div><div class="more" id="moreDn">▼</div>${opt('mfd') ? `<div id="mfdBtn" class="${mfdOpen ? 'on' : ''}">MFD</div>` : ''}<div id="setup">SET UP KEYS</div>`;
   const tabs = $('tabs'); tabs.scrollTop = keep; dragScroll(tabs, railArrows); railArrows();
   const on = tabs.querySelector('.tab.on'); if (on && (on.offsetTop < tabs.scrollTop || on.offsetTop + on.offsetHeight > tabs.scrollTop + tabs.clientHeight)) on.scrollIntoView({ block: 'nearest' });
@@ -413,7 +416,7 @@ function curPage() { return MFD_MODE ? LAYOUT.find(x => x.kind === 'ship') : LAY
 function renderPage() {
   const p = curPage(); if (!p) return;
   page = p.id; $('pageName').textContent = p.label;
-  const bp = !['haul', 'stash'].includes(p.kind) && !mineView;   // a page of button tiles (the info window hides those)
+  const bp = !['pins', 'haul', 'stash'].includes(p.kind) && !mineView;   // a page of button tiles (the info window hides those)
   if (document.body.classList.contains('btnpage') !== bp) { document.body.classList.toggle('btnpage', bp); if (IN_WINDOW) applyDisplay(DISPLAY); }
   if (mineView) { renderMineView(); return; }
   if (openFolder && openFolder.page === p.id && openFolder.view === (p.kind === 'ship' ? shipView : '')) {
@@ -421,6 +424,7 @@ function renderPage() {
   }
   openFolder = null;
   if (p.kind === 'ship') { renderShip(p); return; }
+  if (p.kind === 'pins') { renderPins(); return; }
   if (p.kind === 'haul') { renderHaul(); return; }
   if (p.kind === 'stash') { renderStash(); return; }
   setGroups(gridHtml(p.tiles)); wireAll(p); updateLit();
@@ -785,14 +789,17 @@ var GL = null, glVer = -1, glBusy = false, glAt = 0, haulView = localStorage.get
 async function loadGL() {
   if (glBusy) return; glBusy = true; glAt = Date.now();
   let ok = false;
-  try { const r = await fetch('/api/gamelog', { cache: 'no-store' }); if (r.ok) { GL = gameText(await r.json()); ok = true; } } catch { }
+  try { const r = await fetch('/api/gamelog', { cache: 'no-store', headers: { 'x-mfd': '1' } }); if (r.ok) { GL = gameText(await r.json()); ok = true; } } catch { }
   glBusy = false;
   // the service isn't ready (or said no): ask again in 3 s while HAULING is showing, or it stays on "Reading the game log…"
   if (!ok) setTimeout(() => { const q = curPage(); if (q && q.kind === 'haul' && !glBusy) loadGL(); }, 3000);
   const p = curPage(); if (p && p.kind === 'haul' && !mineView) renderPage();
 }
+// changes when the log says something new (a contract taken, delivered...) and when you get to another place: the trip is worked out again
+function haulVer() { const l = S.log && S.log.gl, h = S.actor && S.actor.state && S.actor.state.location && S.actor.state.location.hierarchy || []; return l === undefined ? undefined : l + '|' + (S.log.pl || 0) + '|' + ((S.arrived || {}).name || '') + '|' + ((S.pos || {}).t || '') + '|' + ((h[h.length - 1] || {}).id || ''); }
 function glCheck() {   // each update: fetch the page data again only when the log said something new (at most once a second)
-  const v = S.log && S.log.gl; if (v === undefined || v === glVer || glBusy || Date.now() - glAt < 1000) return;   // busy: a newer log is fetched on a later update
+  const cp = curPage(); if (cp && cp.kind === 'haul' && haulView === 'order' && !mineView && PLAN && !planBusy && planVer !== haulVer() && Date.now() - planAt > 1000) loadPlan();   // something changed while the last order was being worked out
+  const v = haulVer(); if (v === undefined || v === glVer || glBusy || Date.now() - glAt < 1000) return;   // busy: a newer log is fetched on a later update
   const p = curPage(); if (!p || p.kind !== 'haul') return;   // only HAULING shows it: other pages leave it stale, the first update there loads it
   glVer = v; loadGL();
 }
@@ -817,8 +824,52 @@ function setScrollGroups(html, redo) {
   dragScroll(el);
 }
 const listMoved = () => { const el = $('groups').querySelector('.haul'); return !!(el && el._moved); };
+// ---------------- PINS page (pins-ui.js draws it; the MFD uses the same) ----------------
+let PINUI = null;
+function renderPins() {
+  curTiles = []; const el = $('groups').querySelector('.pinsui'); if (el && PINUI) return PINUI.update();
+  setGroups('<div class="pinsui"></div>'); PINUI = Pins($('groups').querySelector('.pinsui'), { S: () => S, toast: (m, good) => { manualUntil = Date.now() + 45000; toast(m, good); } });
+}
+function pinsCheck() { const p = curPage(); if (!p || p.kind !== 'pins' || mineView || !PINUI) return; if (PINUI.following()) manualUntil = Math.max(manualUntil, Date.now() + 45000); PINUI.update(); }   // following a pin: the page stays until you are there
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.pinsui')) manualUntil = Date.now() + 120000; }, true);
+// ---------------- HAULING > BEST ORDER (route.js) ----------------
+let PLAN = null, planAt = 0, planVer = null, planBusy = false, planPick = null, planQ = [], planMsg = '', planTimer = null;
+async function loadPlan(change) {
+  if (planBusy) { if (change) planQ.push(change); return; } planBusy = true; planAt = Date.now(); planVer = haulVer();   // one at a time, in the order you tapped
+  try { const r = await (await fetch('/api/haul-plan', { method: 'POST', headers: { 'x-mfd': '1' }, body: JSON.stringify(change || {}) })).json(); if (!r.contracts) { planMsg = String(r.message || 'No answer'); throw 0; } planMsg = ''; PLAN = gameText(r); for (const q of planQ) for (const k of ['cap', 'used']) if (q[k] !== undefined) PLAN[k] = q[k]; if (change) { glAt = 0; loadGL(); } PLAN.whereScu = w => [...(PLAN.later || []), ...(PLAN.steps || []).flatMap(s => s.drop.map(x => ({ ...x, to: s.at })))].filter(x => x.c === w.c && x.to === (w.to || w.at)).reduce((n, x) => n + x.scu, 0); if (r.message) toast(r.message); } catch (e) { if (e !== 0) planMsg = 'The panel service does not answer'; clearTimeout(planTimer); planTimer = setTimeout(() => { const q = curPage(); if (q && q.kind === 'haul' && haulView === 'order' && !planBusy) loadPlan(); }, e === 0 ? 15000 : 3000); }
+  planBusy = false; if (planQ.length) return loadPlan(planQ.shift()); const p = curPage(); if (p && p.kind === 'haul' && haulView === 'order' && !mineView) renderPage();
+}
+// a line across the page where the trip enters another system: cards side by side don't show that by themselves
+const sysLine = (sys, prev, n, via) => sys && sys !== prev ? `<div class="sysl">${via && via.length ? via.map((v, i, l) => esc(v.toUpperCase()) + ' GATEWAY ▸ ' + (i < l.length - 1 ? esc(v.toUpperCase()) + ' ▸ ' : '')).join('') : prev ? 'THROUGH THE GATE TO ' : ''}${esc(sys.toUpperCase())}<span>${n} STOP${n > 1 ? 'S' : ''}</span></div>` : '';
+const sysRun = (l, i) => { let n = 1; while (l[i + n] && l[i + n].sys === l[i].sys) n++; return n; };
+function planBody() {
+  if (!planMsg && !PLAN || planVer !== haulVer() && Date.now() - planAt > 1500 || Date.now() - planAt > 30000) loadPlan();
+  if (!PLAN) return `<div class="hmsg">${esc(planMsg) || 'Working out the order…'}</div>`;
+  const bareMsg = l => l && l.length ? `<div class="ctr"><h5>NO DETAILS FROM THE GAME YET</h5>${l.map(t => `<div class="ob">• ${esc(t)}</div>`).join('')}<div class="small">The game didn't write down what this one needs. Track it in your mobiGlas contracts for a moment and it fills in here by itself.</div></div>` : '';
+  const cs = PLAN.contracts || []; if (!cs.length) return bareMsg(PLAN.bare) || '<div class="hmsg">No hauling loads right now.<br><span class="small">Accept a hauling contract: its drop-offs are put in the best order here, so everything fits in your ship.</span></div>';
+  if (planPick) { const c = cs.find(x => x.c === planPick.c); if (!c) planPick = null; else { loadStops(); return `<div class="ctr"><h5>${planPick.at ? 'WHERE IS "' + esc(planPick.at) + '"' : 'WHERE DO YOU PICK UP'}: ${esc(c.title)}</h5><div class="chips tall">${planPick.at ? '<div class="chip" data-op="unknown">I DON\'T KNOW</div>' : '<div class="chip" data-op="aboard">IT IS ALREADY ABOARD</div>'}<div class="chip" data-op="cancel">CANCEL</div></div>${STOPS ? placePicker(planPick, '') + (((PLAN.bodies || {})[planPick.sys] || []).length ? `<h5>NOT LISTED? THE PLANET OR MOON IS CLOSE ENOUGH</h5><div class="chips tall">${PLAN.bodies[planPick.sys].map(b => `<div class="chip" data-fs="${esc(b)}">${esc(b)}</div>`).join('')}</div>` : '') : `<div class="small">${stopsNo ? 'The list of places is switched off (customizer, Options) or could not be downloaded.' : 'Loading the list of places…'}</div>${Object.values(PLAN.bodies || {}).some(l => l.length) ? '<h5>THE PLANET OR MOON IS CLOSE ENOUGH</h5><div class="chips tall">' + Object.values(PLAN.bodies).flat().map(b => `<div class="chip" data-fs="${esc(b)}">${esc(b)}</div>`).join('') + '</div>' : ''}`}</div>`; } }
+  const km = m => m >= 1e9 ? (m / 1e9).toFixed(1) + ' million km' : fmt(Math.round(m / 1000)) + ' km', num = (k, lbl, v) => `<span class="small">${lbl}</span><div class="chips"><div class="chip" data-cap="${k}:-10">−10</div><div class="chip" data-cap="${k}:-1">−1</div><b style="font-size:20px;min-width:52px;text-align:center;align-self:center;color:var(--hi)">${v}</b><div class="chip" data-cap="${k}:1">+1</div><div class="chip" data-cap="${k}:10">+10</div></div>`;
+  const it = (l, w) => l.map(x => `<div class="it"><span class="kd ${w === 'OUT' ? 'drop' : 'pick'}">${w === 'OUT' ? 'DROP OFF' : 'PICK UP'}</span><b>${x.scu ? fmt(x.scu) + ' SCU · ' : ''}${esc(x.what || '')}${x.part ? ' (part)' : ''}</b></div>`).join('');
+  return `<div class="htop">${num('cap', (PLAN.ship ? esc(PLAN.ship) + ' ' : 'YOUR SHIP ') + 'HOLDS', PLAN.cap || '?')}${num('used', 'OTHER CARGO', PLAN.used)}<span class="small">SCU${PLAN.sold && PLAN.cap !== PLAN.sold ? ' · as sold: ' + PLAN.sold : ''}</span></div>
+    ${PLAN.over ? `<div class="hmsg" style="margin:0;color:var(--bad)">${fmt(PLAN.over)} SCU more than your ship holds. Tap a contract below to say where you pick it up, and it is split into trips.</div>` : ''}${(PLAN.full || []).length ? `<div class="hmsg" style="margin:0;color:var(--warn)">No room for ${PLAN.full.map(x => fmt(x.scu) + ' SCU ' + esc(x.what || '')).join(', ')}: the hold is full, or it is more trips than fit in one plan. Check HOLDS and OTHER CARGO.</div>` : ''}${PLAN.ok === false ? '<div class="hmsg" style="margin:0;color:var(--warn)">No order found that fits your ship. Check HOLDS and OTHER CARGO.</div>' : ''}${PLAN.noPlaces ? '<div class="small">The list of places could not be loaded: the order needs it (internet, once).</div>' : ''}
+    ${cs.some(c => c.ask) ? `<div class="ctr" style="border-color:var(--warn)"><h5 style="color:var(--warn)">NOT IN THE ORDER YET: WHERE DO YOU PICK THIS UP?</h5><div class="chips tall">${cs.filter(c => c.ask).map(c => `<div class="chip" style="border-color:var(--warn);color:var(--warn)" data-from="${esc(c.c)}">${esc(c.title)} · ${esc(c.loads.map(l => (l.scu ? fmt(l.scu) + ' SCU ' : '') + l.what).join(', '))} · TAP</div>`).join('')}</div><div class="small">The game log doesn't name it. Your contract does: tell it once and the panel remembers that spot.</div></div>` : ''}
+    <div class="stops">${(PLAN.steps || []).map((s, i, l) => sysLine(s.sys, i ? l[i - 1].sys : '', sysRun(l, i), s.via) + `<div class="stop"><h4><span>${i + 1}. ${esc(s.at)}${s.body ? ` <span class="small">${esc(s.body)}</span>` : ''}</span><span>${s.m === null || !s.m ? '' : (s.jump ? 'JUMP ' : '') + km(s.m)}</span></h4>${it(s.drop, 'OUT')}${it(s.load, 'IN')}<div class="small">${fmt(s.aboard)} SCU aboard after this${s.again ? ' · second visit' : ''}</div></div>`).join('')}</div>
+    ${bareMsg(PLAN.bare)}${(PLAN.where || []).length ? `<h5>WHERE YOU DELIVER${PLAN.where.some(w => !w.to) ? ': TAP TO SAY WHERE IT IS, THEN IT JOINS THE ORDER' : ''}</h5><div class="chips tall">${PLAN.where.map((w, i) => `<div class="chip" ${w.to ? '' : 'style="border-color:var(--warn);color:var(--warn)"'} data-where="${i}">${esc(w.at)}${w.to ? ' = <b>' + esc(w.to) + '</b>' : ' ?'} · ${fmt(PLAN.whereScu(w))} SCU</div>`).join('')}</div>` : ''}${PLAN.unknownScu ? '<div class="small">Some loads have no SCU in the game log: leave room for them.</div>' : ''}
+    <h5>WHERE YOU PICK UP (TAP TO CHANGE)</h5><div class="chips tall">${cs.map(c => `<div class="chip" data-from="${esc(c.c)}">${esc(c.title)} · ${fmt(c.scu)} SCU · ${c.ask ? '<b style="color:var(--warn)">pick-up?</b>' : c.from ? 'from <b>' + esc(c.from) + '</b>' : 'already aboard'}</div>`).join('')}</div>
+    ${cs.filter(c => c.picks && c.picks.length > 1).map(c => `<h5>${esc(c.title)}: WHICH CARGO FROM WHERE (TAP TO SWITCH)</h5><div class="chips tall">${c.loads.map(l => `<div class="chip" ${l.sure ? '' : 'style="border-color:var(--warn);color:var(--warn)"'} data-load="${esc(l.o)}" data-lc="${esc(c.c)}">${fmt(l.scu)} SCU ${esc(l.what)} · <b>${esc(l.from)}</b>${l.sure ? '' : ' ?'}</div>`).join('')}</div>`).join('')}
+    <div class="small">Order: fewest system-to-system jumps, then least time in quantum (${PLAN.systems || 0} through a gate, ${km(PLAN.m || 0)} in all, gates included). Only the total SCU is counted, not box shapes. Pick-ups and drop-offs come from the game log; which cargo is at which stop is worked out from its order there, so check it against your contract.</div>`;
+}
+function planTap(d) {
+  if (d.cap) { const [k, n] = d.cap.split(':'); PLAN[k] = Math.max(0, (PLAN[k] || 0) + Number(n)); return loadPlan({ [k]: PLAN[k] }); }   // counted here at once: two quick taps are two steps
+  if (d.load) { const c = PLAN.contracts.find(x => x.c === d.lc), l = c && c.loads.find(x => x.o === d.load); if (l) loadPlan({ c: c.c, o: l.o, from: l.sure ? c.picks[(c.picks.indexOf(l.from) + 1) % c.picks.length] : l.from }); return; }
+  if (d.where !== undefined) { const w = PLAN.where[+d.where]; if (w) planPick = { kind: 'from', c: w.c, at: w.at, station: w.to, sys: '', body: '' }; }
+  else if (d.from) planPick = { kind: 'from', c: d.from, station: '', sys: '', body: '' };
+  else if (d.op === 'unknown') { const { c, at } = planPick; planPick = null; loadPlan({ c, at, to: '' }); } else if (d.op === 'aboard') { const c = planPick.c; planPick = null; loadPlan({ c, from: '-' }); } else if (d.op === 'cancel') planPick = null;
+  else if (planPick && d.fs) { const { c, at } = planPick; planPick = null; loadPlan(at ? { c, at, to: d.fs } : { c, from: d.fs }); } else if (planPick && d.fsys) { planPick.sys = d.fsys; planPick.body = ''; } else if (planPick && d.fbody) planPick.body = planPick.body === d.fbody ? '' : d.fbody;
+  renderPage();
+}
 function renderHaul() {
-  const views = [['route', 'ROUTE'], ['contracts', 'CONTRACTS'], ['log', 'LOGBOOK']];
+  const views = [['route', 'ROUTE'], ['order', 'CARGO PLAN'], ['contracts', 'CONTRACTS'], ['log', 'LOGBOOK']];
   if (!views.some(v => v[0] === haulView)) haulView = 'route';
   $('pageName').textContent = 'HAULING › ' + views.find(v => v[0] === haulView)[1];
   setScrollGroups(`<div class="subtabs">${views.map(([v, l]) => `<div class="subtab${v === haulView ? ' on' : ''}" data-hv="${v}">${l}</div>`).join('')}</div><div class="haul" data-k="h-${haulView}">${haulBody()}</div>`, renderPage);   // redo = renderPage: the page may have switched meanwhile
@@ -838,17 +889,24 @@ function haulBody() {
   if (!opt('gameLog') || (GL && GL.off)) return `<div class="hmsg">Reading the game log is switched off.<br><span class="small">Turn it on in the customizer, Options tab: "HAULING page: read the game log".</span></div>`;
   if (!GL) return `<div class="hmsg">Reading the game log…</div>`;
   let body = '';
-  if (haulView === 'route') {
-    const st = GL.stops || [];
+  if (haulView === 'order') body = planBody();
+  else if (haulView === 'route') {
+    // one card per visit, in the best order (route.js). A place you go to twice has two; one you filled in yourself has the plan's own lines
+    const isDone = s => s.items.every(i => i.done), all = GL.stops || [], used = new Set(), cards = [];
+    for (const o of GL.order || []) { const s = all.find(s => !isDone(s) && s.at === o.at) || all.find(s => !isDone(s) && s.items.some(i => !i.done && i.kind === 'drop' && (o.ids || []).includes(i.c + '|' + i.o))); cards.push({ o, s: s && !used.has(s) ? s : null, again: !!s && used.has(s), was: s }); if (s) used.add(s); }
+    const st = [...cards, ...all.filter(s => !used.has(s)).sort((a, b) => isDone(a) - isDone(b)).map(s => ({ s }))], ord = GL.order || [], head = i => i < ord.length ? sysLine(ord[i].sys, i ? ord[i - 1].sys : '', sysRun(ord, i), ord[i].via) : i === ord.length && i < st.length && !isDone(st[i].s) ? '<div class="sysl">NOT IN THE ORDER YET<span>CARGO PLAN: SAY WHERE IT IS</span></div>' : '';
+    // a load in parts: ticking it off belongs to the last visit, or the rest would drop out of the plan
+    const inParts = new Set(cards.filter(c => c.was && c.o.part).map(c => c.was)); for (const s of inParts) { const l = cards.filter(c => c.was === s); l.forEach((c, i) => { c.s = i === l.length - 1 ? s : null; }); }
+    const planned = (c, i) => `<div class="stop"><h4><span>${i + 1}. ${esc(c.o.at)}</span><span>${c.again ? 'AGAIN' : ''}</span></h4>${(c.o.lines || []).map(l => `<div class="it"><span class="kd ${l.kind}">${l.kind === 'pick' ? 'PICK UP' : 'DROP OFF'}</span><b>${l.scu ? fmt(l.scu) + ' SCU · ' : ''}${esc(l.what || '')}</b></div>`).join('')}</div>`;
     body = !st.length ? `<div class="hmsg">No hauling stops right now.<br><span class="small">Accept a hauling or delivery contract in the game. Its drop-offs show up here, grouped by place, and tick off when the game says they are done. The game doesn't log part deliveries, so you can tap a line to tick it yourself.</span></div>`
-      : `<div class="stops">${st.map(s => { const all = s.items.every(i => i.done);
-        return `<div class="stop${s.here ? ' here' : ''}${all ? ' done' : ''}"><h4><span>${s.here ? '<span class="hd">YOU ARE HERE</span>' : ''}${esc(s.at)}</span><span>${all ? 'DONE' : s.scuLeft ? fmt(s.scuLeft) + ' SCU to go' : ''}</span></h4>
+      : `<div class="stops">${(GL.contracts || []).filter(c => c.pickUnknown && c.obj.some(o => o.kind === 'drop' && !o.done)).map(c => `<div class="ctr" style="border-color:var(--warn)"><h5>${esc(c.title)}</h5><div class="small">Pick up ${esc(c.obj.filter(o => o.kind === 'drop').map(o => (o.scu ? fmt(o.scu) + ' SCU ' : '') + (o.what || '')).join(', '))}: the game log doesn't name the place. Tell it in CARGO PLAN, once.</div></div>`).join('')}${(GL.contracts || []).filter(c => !c.obj.length).map(c => `<div class="ctr"><h5>${esc(c.title)}</h5><div class="small">The game didn't write down what this one needs. Track it in your mobiGlas for a moment and it fills in here.</div></div>`).join('')}${st.map((c, n) => { const s = c.s; if (!s) return head(n) + planned(c, n); const all = isDone(s);
+        return head(n) + `<div class="stop${s.here ? ' here' : ''}${all ? ' done' : ''}"><h4><span>${s.here ? '<span class="hd">YOU ARE HERE</span>' : ''}${c.o ? n + 1 + '. ' : ''}${esc(s.at)}</span><span>${all ? 'DONE' : s.scuLeft ? fmt(s.scuLeft) + ' SCU to go' : ''}</span></h4>
         ${s.items.map(i => `<div class="it${i.done ? ' done' : ''}${i.manual ? ' man' : ''}" data-tick="${esc(i.c)}" data-obj="${esc(i.o)}" data-on="${i.done && !i.manual ? '' : i.manual ? '0' : '1'}">
-          <span class="kd ${esc(i.kind)}">${i.kind === 'pick' ? 'PICK UP' : i.kind === 'drop' ? 'DROP OFF' : 'GO TO'}</span><b>${i.scu ? fmt(i.scu) + ' SCU · ' : ''}${esc(i.what || '')}</b><i class="chk">${i.done ? '✓' : ''}</i><span class="ct">${esc(i.title)}</span></div>`).join('')}</div>`; }).join('')}</div>`;
+          <span class="kd ${esc(i.kind)}">${i.kind === 'pick' ? 'PICK UP' : i.kind === 'drop' ? 'DROP OFF' : 'GO TO'}</span><b>${i.scu ? fmt(i.scu) + ' SCU · ' : ''}${esc(i.what || '')}</b><i class="chk">${i.done ? '✓' : ''}</i><span class="ct">${esc(i.title)}</span></div>`).join('')}${inParts.has(s) ? '<div class="small">More than fits at once: this is the last visit for it. CARGO PLAN shows how much each time.</div>' : ''}</div>`; }).join('')}</div>`;
   } else if (haulView === 'contracts') {
     const cs = GL.contracts || [];
     body = !cs.length ? `<div class="hmsg">No open contracts in the game log.<br><span class="small">Contracts show here once you accept them (all kinds, not just hauling).</span></div>`
-      : `<div class="stops">${cs.map(c => `<div class="ctr"><h5>${esc(c.title)}<span>${esc(when(c.t))}</span></h5>${c.obj.length ? c.obj.map(o => `<div class="ob${o.done ? ' done' : ''}">${o.done ? '✓ ' : '• '}${esc(o.text)}</div>`).join('') : '<div class="small">No objectives logged yet.</div>'}</div>`).join('')}</div>`;
+      : `<div class="stops">${cs.map(c => `<div class="ctr"><h5>${esc(c.title)}<span>${esc(when(c.t))}</span></h5>${c.obj.length ? c.obj.map(o => `<div class="ob${o.done ? ' done' : ''}">${o.done ? '✓ ' : '• '}${esc(o.text)}</div>`).join('') : '<div class="small">The game didn\'t write down what this one needs. Track it in your mobiGlas for a moment and it fills in here.</div>'}</div>`).join('')}</div>`;
   } else {
     const per = 13, tr = GL.trades || [], ev = (GL.events || []).filter(e => e.k !== 'accepted');
     const pages = Math.max(1, Math.ceil(Math.max(tr.length, ev.length) / per)); logPage = Math.min(logPage, pages - 1);
@@ -867,11 +925,12 @@ function haulBody() {
   return haulTop() + body;
 }
 async function haulTap(e) {
-  const el = e.target.closest('[data-hv],[data-tick],[data-lp]'); if (!el || !$('groups').contains(el)) return;
+  const el = e.target.closest('[data-hv],[data-tick],[data-lp],[data-cap],[data-from],[data-where],[data-load],[data-op],[data-fs],[data-fsys],[data-fbody]'); if (!el || !$('groups').contains(el)) return;
   const p = curPage(); if (!p || p.kind !== 'haul') return;
   e.preventDefault(); manualUntil = Date.now() + 45000;
   if (el.dataset.hv) { haulView = el.dataset.hv; logPage = 0; localStorage.setItem('mfd.haulView', haulView); return renderPage(); }
   if (el.dataset.lp) { logPage = Math.max(0, logPage + Number(el.dataset.lp)); return renderPage(); }
+  if (!el.dataset.tick) return haulView === 'order' && PLAN && planTap(el.dataset);
   if (el.dataset.on === '') return toast('The game already marked this one done', true);
   try { await fetch('/api/gamelog/tick', { method: 'POST', headers: { 'x-mfd': '1' }, body: JSON.stringify({ c: el.dataset.tick, o: el.dataset.obj, on: el.dataset.on === '1' }) }); } catch { }
   glAt = 0; loadGL();
@@ -885,11 +944,11 @@ var ST = null, stVer = '', stBusy = false, stAt = 0, stashView = localStorage.ge
 const COMMON_REFINERIES = ['Levski', 'ARC-L1', 'ARC-L2', 'ARC-L4', 'CRU-L1', 'HUR-L1', 'HUR-L2', 'MIC-L1', 'MIC-L2', 'MIC-L5', 'Ruin Station', 'Checkmate', 'Orbituary', 'Starlight Service Station'];
 // other places ore ends up: ships, your hangar, the cities and big stations. Anything else: + TYPE A NAME
 // every place per system, for WHERE IT IS (/api/places). Without it (offline, first time) the short list below is used
-let STOPS = null, stopsAt = 0;
-async function loadStops() { if (STOPS || Date.now() - stopsAt < 15000) return; stopsAt = Date.now(); try { STOPS = (await (await fetch('/api/places', { cache: 'no-store', headers: { 'x-mfd': '1' } })).json()).stops; } catch { } if (STOPS && SF && SF.kind !== 'craft') drawForm(); }
+let STOPS = null, stopsAt = 0, stopsNo = false;
+async function loadStops() { if (STOPS || Date.now() - stopsAt < 15000) return; stopsAt = Date.now(); try { STOPS = (await (await fetch('/api/places', { cache: 'no-store', headers: { 'x-mfd': '1' } })).json()).stops; } catch { } stopsNo = !STOPS; if (STOPS && SF && SF.kind !== 'craft') drawForm(); if (planPick) renderPage(); }
 function placePicker(f, typeChip) {
   const chip = s => `<div class="chip${s === f.station && !f.typing ? ' on' : ''}" data-fs="${esc(s)}">${esc(s)}</div>`, not = s => s && !(f.kind === 'move' && s === f.from);
-  const mine = [...new Set([f.typing ? '' : f.station, 'My ship', 'My hangar', ST && ST.here && ST.here.name, ...((ST && ST.stock) || []).map(p => p.station)])].filter(not);
+  const mine = f.kind === 'from' ? [...new Set([GL && GL.here && GL.here.name, ...((GL && GL.stops) || []).map(s => s.at)])].filter(Boolean) : [...new Set([f.typing ? '' : f.station, 'My ship', 'My hangar', ST && ST.here && ST.here.name, ...((ST && ST.stock) || []).map(p => p.station)])].filter(not);
   const sys = f.sys = STOPS[f.sys] ? f.sys : STOPS[scSystem(S)] ? scSystem(S) : '', s = STOPS[sys], g = s && s.ground[f.body];
   return `<div class="chips tall">${typeChip}${mine.map(chip).join('')}</div><h5>SYSTEM</h5><div class="chips">${Object.keys(STOPS).map(k => `<div class="chip big${k === sys ? ' on' : ''}" data-fsys="${esc(k)}">${esc(k.toUpperCase())}</div>`).join('')}</div>
     ${s ? `${g ? `<h5>${esc(f.body.toUpperCase())}</h5><div class="chips tall"><div class="chip" data-fbody="${esc(f.body)}">◀ ALL OF ${esc(sys.toUpperCase())}</div>${g.filter(not).map(chip).join('')}</div>` : `<h5>STATIONS AND CITIES</h5><div class="chips tall">${s.main.filter(not).map(chip).join('')}</div>${Object.keys(s.ground).length ? `<h5>OR ON THE GROUND: TAP A PLANET OR MOON</h5><div class="chips tall">${Object.keys(s.ground).sort().map(b => `<div class="chip${b === f.body ? ' on' : ''}" data-fbody="${esc(b)}">${esc(b)} (${s.ground[b].length})</div>`).join('')}</div>` : ''}`}` : '<div class="small">Tap the system it is in.</div>'}`;
@@ -1348,7 +1407,7 @@ function wantedPage() { return scWantedPage(S, LAYOUT, AUTO); }   // flags.js (s
 let tabKey = '', tabNext = '', tabSince = 0;
 function followSeat() {
   if (MFD_MODE || !LAYOUT.length) return;
-  const list = scTabs(S, LAYOUT, opt('roleTabs')), k = list.map(p => p.id).join(); if (!list.length) return;
+  const list = tabsNow(opt('roleTabs')), k = list.map(p => p.id).join(); if (!list.length) return;
   if (k !== tabNext) { tabNext = k; tabSince = Date.now(); }
   if (k === tabKey || (tabKey && Date.now() - tabSince < 700)) return;
   const first = !tabKey; tabKey = k;
@@ -1592,7 +1651,7 @@ function connect() {
   es.addEventListener('decktap', e => { try { window.deckRelay && deckRelay.onTap(JSON.parse(e.data)); } catch { } });   // a Stream Deck key tapped something on this panel
   es.onmessage = e => {
     S = gameText(JSON.parse(e.data));
-    glCheck(); stCheck();
+    glCheck(); stCheck(); pinsCheck();
     if (S.layoutVersion !== layoutVersion && !layoutLoading && Date.now() - layoutFailAt > 3000) { const v = S.layoutVersion; layoutLoading = true;
       loadLayout().then(ok => { if (ok) layoutVersion = v; else layoutFailAt = Date.now(); }).finally(() => { layoutLoading = false; }); }   // only marked loaded once it really loaded
     const live = S.connected && !S.stale;

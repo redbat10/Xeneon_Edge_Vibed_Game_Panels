@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path');
 
 const GRID = { cols: 24, rows: 16 };
-const SPECIAL = ['haul', 'stash'];   // pages the panel draws itself (no buttons)
+const SPECIAL = ['pins', 'haul', 'stash'];   // pages the panel draws itself (no buttons)
 const BLOCKED = ['v_self_destruct', 'v_eject', 'v_emergency_exit'];
 const SIDE_CARDS = [['alerts', 'Alerts: downed, dead, overdose'], ['speed', 'Speed, heading, height above ground, air density'], ['shields', 'Shields'], ['ship', 'Ship: hull, fuel, boost'], ['shieldBars', 'Shield bars in the SHIP card (COMBAT page)'], ['warnings', 'Warning lights'],
   ['weapons', 'Weapons (combat page)'], ['quantum', 'Quantum travel'], ['countermeasures', 'Countermeasures'], ['vitals', 'Vitals'],
@@ -28,11 +28,14 @@ const OPTIONS = [['autoPages', 'Switch pages automatically (on foot, flight, min
   ['mfd', 'MFD button: slides a working ship MFD over the Discord space, tap again to close it'],
   ['mfdCockpit', 'The MFD looks and works like the one in your cockpit (off = the simple SHIP pages)'],
   ['showLocation', 'Use /showlocation: type it in the game chat and the RS table picks the belt from your position (only a short location line is used, never what another program copied)'],
-  ['placeList', 'STASH: pick a place from a list of the whole system (downloaded once from the Star Citizen Wiki)'],
+  ['placeList', 'STASH and HAULING: a list of the places in each system (downloaded once from the Star Citizen Wiki)'],
+  ['pins', 'PINS: save where you are and find the way back (page, and a PINS button on the MFD)'],
+  ['guideRead', 'PINS: read your position from the top right corner of the game after r_DisplayInfo 2 (only while following or dropping a pin and the game is in front; the picture is never saved or sent)'],
   ['shipParts', 'MFD: list the parts your ship is sold with (looked up once per ship in the Star Citizen Wiki)'],
   ['setupKeys', 'Offer SET UP KEYS (adds spare keys to your game keybind file; most buttons no longer need it since 5.0)'],
   ['cursorFix', 'After an action sent straight to the game, tap Escape (emotes) or F (everything else) to clear the Windows cursor 5.0 shows over the game'],
   ['sendToGame', 'Send actions straight to the game when it offers them (switch off to always use your keybinds; 5.0 shows the Windows cursor after a straight-to-game action)']];
+const OFF_FIRST = ['guideRead'];   // these start switched off
 const BTN_KEYS = ['a', 'a2', 'app', 'appLabel', 'appIcon', 'label', 'icon', 'lit', 'avail', 'on', 'off', 'hold', 'ms', 'confirm'];
 
 // ---------- defaults from layout.js ----------
@@ -75,7 +78,7 @@ function shipViews(p) {
 function titleCase(t) { return String(t).toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()); }
 function defaults(PAGES) {
   return { version: 2, pages: defaultPages(PAGES), auto: { ...DEFAULT_AUTO }, side: Object.fromEntries(SIDE_CARDS.map(([k]) => [k, true])),
-    header: Object.fromEntries(HEADER_ITEMS.map(([k]) => [k, true])), options: Object.fromEntries(OPTIONS.map(([k]) => [k, true])), themes: {}, display: { ...DEFAULT_DISPLAY } };
+    header: Object.fromEntries(HEADER_ITEMS.map(([k]) => [k, true])), options: Object.fromEntries(OPTIONS.map(([k]) => [k, !OFF_FIRST.includes(k)])), themes: {}, display: { ...DEFAULT_DISPLAY } };
 }
 // catalog: what each known action looks like by default (label, icon, lit, on/off...), so the customizer can suggest them
 function catalog(PAGES) {
@@ -151,7 +154,7 @@ function sanitize(c, PAGES) {
   out.auto = {}; for (const [k] of STATES) { const v = c.auto && c.auto[k]; out.auto[k] = v === '' ? '' : (name(v) && out.pages.some(p => p.id === v) ? v : (out.pages.some(p => p.id === DEFAULT_AUTO[k]) ? DEFAULT_AUTO[k] : DEFAULT_AUTO[k] === 'gunner' && out.pages.some(p => p.id === 'combat') ? 'combat' : '')); }
   out.side = {}; for (const [k] of SIDE_CARDS) out.side[k] = !(c.side && c.side[k] === false);
   out.header = {}; for (const [k] of HEADER_ITEMS) out.header[k] = !(c.header && c.header[k] === false);
-  out.options = {}; for (const [k] of OPTIONS) out.options[k] = !(c.options && c.options[k] === false);
+  out.options = {}; for (const [k] of OPTIONS) out.options[k] = OFF_FIRST.includes(k) ? !!(c.options && c.options[k] === true) : !(c.options && c.options[k] === false);
   out.themes = {}; for (const [k, v] of Object.entries(c.themes || {}).slice(0, 60)) if ((/^[A-Z0-9]{2,6}$/.test(k) || k === 'DEFAULT') && v && typeof v === 'object') { const a = color(v.acc), b = color(v.acc2); if (a || b) out.themes[k] = { ...(a && { acc: a }), ...(b && { acc2: b }) }; }
   const dd = c.display || {}, where = ['edge', 'monitor', 'none'].includes(dd.where) ? dd.where : 'edge';
   out.display = { mode: dd.mode === 'icue' ? 'icue' : 'window', width: int(dd.width, 640, 2560, 1600), side: dd.side === 'right' ? 'right' : 'left', discord: dd.discord !== false, discordHideMembers: dd.discordHideMembers === true,
@@ -166,9 +169,9 @@ function file(dir) { return path.join(dir, 'custom.json'); }
 function load(dir, PAGES) {
   try { return sanitize(JSON.parse(fs.readFileSync(file(dir), 'utf8')), PAGES); } catch { return defaults(PAGES); }
 }
-function save(dir, data, PAGES) {
+function save(dir, data, PAGES, small) {   // small = one switch flipped on the panel: no backup, or thirty taps would push out all of them
   const clean = sanitize(data, PAGES);
-  if (fs.existsSync(file(dir))) {
+  if (!small && fs.existsSync(file(dir))) {
     const bdir = path.join(dir, 'cache', 'custom-backups'); fs.mkdirSync(bdir, { recursive: true });
     fs.copyFileSync(file(dir), path.join(bdir, 'custom-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'));
     const old = fs.readdirSync(bdir).sort(); while (old.length > 30) fs.unlinkSync(path.join(bdir, old.shift()));   // keep the last 30

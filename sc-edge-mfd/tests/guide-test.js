@@ -1,0 +1,54 @@
+// GUIDE on a made-up flight: a planet that turns, a pilot who flies where the guide says, noise and misread numbers.  node tests/guide-test.js
+const G = require('../geo'), { Guide, place, mapOf } = require('../guide'); let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; }, near = (a, b, e) => Math.abs(a - b) <= e;
+const wait = () => new Promise(r => setImmediate(r));
+// ---- the real numbers from our own screenshots (Nyx I, 27 Dec 2026)
+const C = [6469339219.763, -3794425469.167, 0], places = { map: { nyx: { bodies: [['Nyx I', ...C]], jumps: [['Levski', '', 1.2e10, 9e9, 0]], more: [] }, stanton: { bodies: [['Hurston', 12850457093, 0, 0]], more: [], jumps: [
+  ['Near Side Outpost', 'Hurston', 1000e3 * Math.cos(.05), 1000e3 * Math.sin(.05), 0], ['Far Side Outpost', 'Hurston', -1000e3, 0, 0], ['Everus Harbor', '', 12850457093 - 1100e3, 0, 0], ['HUR-L1', '', 11565411328, 0, 0], ['HUR-L2', '', 14135502848, 0, 0], ['Belt Station', '', 0, 2e10, 0], ['Other Station', '', 2e10, 0, 0]] } } };
+{ const m = G.starMap([6448263125.8, -3813501866.4, 6092.79]); ok(near(m.h, -30.6, .01) && near(m.v, 0, .01) && near(m.r / 1e9, 7.49, .005), 'star map numbers as in the game: 0.00, -30.60, 7.49 Gm'); }
+const root = (x, y, z) => [x * 1000, y * 1000, z * 1000], drive = [[[27, 31, -155], root(6468728.0809, -3794060.9530, 708.1088), 43.2], [[32, 24, -137], root(6468673.5452, -3794177.1666, 708.7709), 35], [[-40, -18, 26], root(6468863.3991, -3793896.2839, 708.0561), 203], [[41, 33, 173], root(6469015.5326, -3793790.9899, 708.1624), 47]];
+for (const [cam, r, hud] of drive) { const h = G.compass(G.sub(r, C), G.view(cam).fwd); ok(near(G.wrap(h - hud), 0, 2), `view ${cam} = compass ${h.toFixed(1)}, the game showed ${hud}`); }
+{ const b = G.bearing(root(531.3911, 472.3857, 708.4331), root(530.7048, 472.3655, 708.7709)); ok(near(b, 35.8, .3), 'the way really driven: ' + b.toFixed(1)); }
+{ const r = { root: root(6468728.0809, -3794060.9530, 708.1088), rows: [[0, .36, .78], [.22, -9.84, -2.04], [-7859.22, 6581.1, -652.33], [16950.9, 37194.5, -2490.73], root(532.266, 472.2878, 708.1088)], cam: [27, 31, -155] }; const p = place(r, places, ''); ok(p.sys === 'nyx' && p.body === 'Nyx I' && near(p.loc[0], 532266, 1), 'finds the planet line by its size, and the system with it'); }
+// ---- around, not through
+{ const a = [1000e3, 0, 0], b = [-1000e3, 0, 0], w = G.around(a, b, 1000e3); ok(near(w.m / 1e3, Math.PI * 1000, 2) && !w.clear, 'other side of a planet: half way round, ' + Math.round(w.m / 1000) + ' km, not 2000'); const u = G.around([1000e3, 0, 0], [1500e3, 0, 0], 1000e3); ok(u.clear && near(u.m, 500e3, 1), 'straight up: nothing in the way'); }
+
+// ---- a world to fly in
+function world(opt = {}) {
+  const w = { t: 1e12, sys: 'nyx', body: 'Nyx I', c: C, loc: null, root: null, hdg: 0, v: 0, vs: 0, seated: true, cam: [0, 0, 0], jumping: false, looks: 0, bad: 0, reading: true, visible: true, ...opt }, rate = 360 / (2.48 * 3600e3);
+  w.phase = () => 75 + (w.t - 1e12) * rate; w.now = () => w.loc ? G.add(w.c, G.spin(w.loc, w.phase())) : w.root;
+  w.read = () => { w.looks++; if (!w.visible) return null; const r = w.now().map(v => Math.round(v * 10) / 10); if (w.bad && w.looks % w.bad === 0) r[0] += 8e6; return { root: r, rows: w.loc ? [[1, 2, 3], w.loc.map((v, i) => Math.round((v + (w.bad && w.looks % w.bad === 0 && i === 0 ? 8e6 : 0)) * 10) / 10)] : [[1, 2, 3]], cam: w.cam }; };
+  w.g = new Guide({ now: () => w.t, places: () => places, system: () => w.sys, reading: () => w.reading, why: () => 'unreadable', eye: async () => w.read(),
+    state: () => ({ actor: { state: { locomotion: w.seated ? 'X_SEATED'.replace('X_', 'ACTOR_LOCOMOTION_STATE_') : 'ACTOR_LOCOMOTION_STATE_ON_FOOT' } }, vehicle: w.seated ? { state: { flight: { instruments: { speed: Math.hypot(w.v, w.vs), heading: w.hdg, vertical_speed_indicator: w.vs } }, quantum_travel: w.jumping ? { state: 'QUANTUM_TRAVEL_STATE_TRAVELING', remaining_distance_m: w.left } : {} } } : null }) });
+  w.step = async (ms = 250) => { w.t += ms; if (w.loc && w.v) w.loc = G.walk(w.loc, w.track === undefined ? w.hdg : w.track, w.v * ms / 1000, w.vs * ms / 1000); w.g.tick(); await wait(); await wait(); };
+  return w;
+}
+(async () => {
+  const pinLoc = root(532.266, 472.2878, 708.1088), pin = { id: 'a', name: 'ship', type: 'ship', sys: 'nyx', root: G.add(C, G.spin(pinLoc, 75)), body: 'Nyx I', loc: pinLoc };
+  { // 60 km away in a ship that slides sideways: the heading isn't quite where it goes
+    const w = world({ v: 300 }); w.loc = G.walk(pinLoc, 250, 60e3, 2000); w.hdg = 10; w.g.start(pin); let worst = 0, n = 0;
+    for (; n < 4 * 600 && !(w.g.out && w.g.out.arrived); n++) { await w.step(); const o = w.g.out; if (o.brg !== undefined && o.brg !== null) { w.hdg = o.brg; w.track = o.brg + 4; const real = G.along(w.loc, pinLoc, 1000e3); if (n > 8) worst = Math.max(worst, Math.abs(real - o.dist)); if (real < 3000) w.v = Math.max(15, real / 12); const high = G.len(w.loc) - G.len(pinLoc); w.vs = real < 15000 && high > 20 ? -Math.min(60, high / 4) : 0; } }
+    ok(w.g.out.arrived, `flown to the pin in ${Math.round(n / 4)} s, the planet turned ${Math.round(w.phase() - 75)}° meanwhile`); ok(worst < 700, `never more than ${Math.round(worst)} m off on the way`); ok(w.looks < n / 4 / 2, `${w.looks} looks at the corner in ${Math.round(n / 4)} s, the rest worked out`);
+    const L = w.looks; for (let i = 0; i < 80; i++) { w.v = 0; await w.step(); } ok(w.looks - L <= 3, 'there: it looks only every 10 s'); w.loc = G.walk(pinLoc, 90, 5000); for (let i = 0; i < 60; i++) await w.step(); ok(!w.g.out.arrived && w.g.out.dist > 4000, 'and notices when you leave again');
+  }
+  { const w = world({ v: 200, bad: 4 }); w.loc = G.walk(pinLoc, 100, 40e3); w.g.start(pin); let wild = 0; for (let i = 0; i < 600; i++) { await w.step(); const o = w.g.out; if (o.dist !== undefined && Math.abs(o.dist - G.along(w.loc, pinLoc, 1000e3)) > 3000) wild++; if (o.brg !== null && o.brg !== undefined) w.hdg = o.brg; if (G.along(w.loc, pinLoc) < 2000) w.v = 0; } ok(!wild, 'a misread number now and then never moves the arrow'); }
+  { // reading stops working while you fly: worked out for five minutes, then it says it doesn't know
+    const w = world({ v: 100 }); w.loc = G.walk(pinLoc, 100, 90e3); w.hdg = 100; w.g.start(pin); for (let i = 0; i < 8; i++) await w.step(); w.visible = false; for (let i = 0; i < 4 * 200; i++) await w.step(); ok(w.g.out.mode === 'ground' && w.g.out.est, 'no reading for a while: worked out'); for (let i = 0; i < 4 * 140; i++) await w.step(); ok(w.g.out.mode === 'where', 'over five minutes: not shown as known any more'); }
+  { const w = world({ v: 200, reading: false }); w.loc = G.walk(pinLoc, 90, 20e3); w.hdg = 90; w.g.start(pin); w.g.turns.set('Nyx I', { a: w.phase(), t: w.t }); w.g.fix(w.g.fromChat(w.now(), 'nyx'), 'chat'); for (let i = 0; i < 8; i++) await w.step(); ok(w.g.out.mode === 'ground', 'one fix, then worked out'); await w.step(60000); await w.step(); ok(w.g.out.mode === 'where', 'a minute without speed and heading: it does not pretend'); }
+  { const w = world(); w.loc = pinLoc; const r = w.read(); r.rows = [[1, 2, 3]]; const p = place(r, places, 'nyx'); ok(p.rough && p.by === 'Nyx I' && !p.loc, 'planet line not readable: marked as rough'); ok(place(r, null, 'nyx').rough, 'no map yet: rough too'); w.root = [7e9, 7e9, 0]; w.loc = null; ok(!place(w.read(), places, 'nyx').rough, 'open space: not rough'); }
+  { // on foot, looking somewhere: turn that way
+    const w = world({ seated: false }); w.loc = G.walk(pinLoc, 180, 500); w.cam = [0, 0, 0]; w.g.start(pin); await w.step(); await w.step(1000); const o = w.g.out, want = G.wrap(0 - G.compass(G.sub(w.now(), C), [0, 1, 0])); ok(near(o.dist, 500, 3) && near(G.wrap(o.side - want), 0, 2) && near(G.wrap(o.brg), 0, 1), `on foot: ${o.dist} m, turn ${o.side}°`); ok(!o.jump, 'close by: no jump offered'); }
+  { const w = world({ visible: false, seated: false }); w.loc = pinLoc; w.g.start(pin); for (let i = 0; i < 50; i++) await w.step(); ok(w.g.out.trouble === 'unreadable' && w.g.out.mode === 'where', 'nothing to read: it says so'); }
+  { const w = world({ reading: false, seated: false }); w.loc = G.walk(pinLoc, 90, 5000); w.g.start(pin); await w.step(); ok(w.looks === 0 && w.g.out.mode === 'where', 'switched off: never looks at the screen'); const a = w.g.fromChat(w.now(), 'nyx'); ok(a.rough && a.by === 'Nyx I' && !a.loc, '/showlocation alone near a planet: marked as rough');
+    w.g.turns.set('Nyx I', { a: w.phase(), t: w.t }); w.t += 600e3; const b = w.g.fromChat(w.now(), 'nyx'); ok(!b.rough && G.dist(b.loc, w.loc) < 5, 'once it knows how the planet turned, /showlocation is right too'); w.g.fix(b, 'chat'); await w.step(); ok(near(w.g.out.dist, 5000, 20), 'UPDATE button: ' + w.g.out.dist + ' m'); }
+  { // which jump
+    const w = world({ sys: 'stanton', body: 'Hurston', c: [12850457093, 0, 0] }), p = { id: 'b', name: 'cave', sys: 'stanton', body: 'Hurston', loc: G.walk([1000e3, 0, 0], 90, 20e3), root: [0, 0, 0] }; w.root = [2e10, 1e9, 0]; w.g.start(p); await w.step(); let o = w.g.out;
+    ok(o.jump && o.jump[0].name === 'Near Side Outpost' && o.jump[0].clear && near(o.jump[0].dist, 30e3, 500), `jump: ${o.jump && o.jump[0].name}, then ${o.jump && o.jump[0].brg}°, ${o.jump && Math.round(o.jump[0].dist / 1000)} km`);
+    ok(o.jump[1] && o.jump[1].name === 'Far Side Outpost' && !o.jump[1].clear && o.jump[1].dist > 3e6, 'the far side counts as the long way round it is');
+    const belt = { id: 'c', name: 'rock', sys: 'stanton', body: '', loc: null, root: [1e10, 1e10, 2e5] }; w.root = [2e10, 0, 0]; w.g.start(belt); for (let i = 0; i < 6; i++) await w.step(1000); o = w.g.out;
+    ok(o.pass && o.pass.to === 'Belt Station' && near(o.pass.left / 1e9, Math.SQRT2 * 10, .01) && o.pass.miss < 3e5, `rock in the belt: jump to ${o.pass && o.pass.to}, drop out with ${o.pass && (o.pass.left / 1e9).toFixed(2)} million km left, ${o.pass && Math.round(o.pass.miss / 1000)} km from it`);
+    ok(o.map && near(o.map[1], 45, .1), 'and its star map numbers: ' + o.map); w.jumping = true; w.left = Math.SQRT2 * 1e10 + 5e8; await w.step(); ok(near(w.g.out.toGo, 5e8, 2e6), 'during the jump: how far still to the drop-out');
+    w.sys = 'nyx'; w.jumping = false; await w.step(); ok(w.g.out.mode === 'system' && w.g.out.to === 'stanton', 'pin in another system: says which'); }
+  { // space, by eye
+    const w = world({ seated: false }); w.root = [7e9, 7e9, 0]; w.cam = [0, 0, 0]; w.g.start({ id: 'd', name: 'x', sys: 'nyx', body: '', loc: null, root: [7e9 + 10e3, 7e9 + 10e3, 5e3] }); await w.step(); await w.step(1000); const o = w.g.out; ok(o.mode === 'space' && near(o.side, 45, 1) && near(o.up, 19, 1) && near(o.dist, 15000, 2), `space: turn right ${o.side}°, up ${o.up}°, ${o.dist} m`); }
+  console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
+})();

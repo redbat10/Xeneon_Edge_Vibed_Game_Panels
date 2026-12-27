@@ -223,6 +223,8 @@ const PAGES = [
     ] },
   ] },
   // SHIP: rebuild of the in-game MFD screens. Buttons without `a` are status-only (the game reports it, but has no key for it).
+  // PINS: places to find again, and the way back (pins.js, guide.js)
+  { id: 'pins', label: 'PINS', icon: 'pin', custom: 'pins', groups: [] },
   // HAULING: drawn by the panel from the game log (gamelog.js): route stops, open contracts, logbook
   { id: 'haul', label: 'HAULING', icon: 'sc-cargogrid', custom: 'haul', groups: [] },
   // STASH: refinery orders, refined ores with quality, minerals you want, blueprints (stash.js + game log)

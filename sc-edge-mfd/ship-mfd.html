@@ -64,7 +64,7 @@
 </style></head><body>
 <div id="mfd"><div id="ann"></div><div id="view"></div><div id="cock"></div><div id="foot"><div class="a" data-go="-1">‹</div><div class="t" id="title"></div><div class="a" data-go="1">›</div></div></div>
 <div id="toast"></div>
-<script src="/shared.js"></script><script src="/flags.js"></script>
+<script src="/shared.js"></script><script src="/flags.js"></script><script src="/pins-ui.js"></script>
 <script>
 const $ = i => document.getElementById(i), esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const E = (s, p) => String(s || '').replace(p, '');
@@ -228,15 +228,18 @@ const put = (id, h) => { if (last[id] === h) return false; last[id] = h; $(id).i
 let finger = null;   // what is being touched; nothing under it is redrawn meanwhile
 function bar() { const l = $('list'), b = $('sb'); if (!b) return; const more = l && l.scrollHeight > l.clientHeight + 2; b.style.display = more ? '' : 'none'; if (!more) return;
   const r = l.getBoundingClientRect(), v = $('view').getBoundingClientRect(), h = Math.max(30, r.height * l.clientHeight / l.scrollHeight); b.style.height = h + 'px'; b.style.top = r.top - v.top + (r.height - h) * l.scrollTop / (l.scrollHeight - l.clientHeight) + 'px'; }
+let PU = null, pinsOpen = false;   // PINS over the MFD: works without a ship too
+function pinsView(open) { pinsOpen = open; last = {}; PU = null; $('view').innerHTML = ''; if (open) { $('view').innerHTML = '<div class="fill" style="padding:8px 12px"><div class="pinsui"></div></div>'; PU = Pins($('view').querySelector('.pinsui'), { S: () => S, toast }); } render(); }
 function render() {
   if (finger) return;
   const v = VIEWS.find(x => x[0] === view), on = S.connected && !S.stale && S.vehicle && S.vehicle.state;
   put('ann', ['pwr', 'wpn', 'thr', 'shld', 'cool'].map(k => { const s = on ? ann(k) : 'OFF'; return `<div class="${/MAJOR/.test(s) ? 'major' : /MINOR/.test(s) ? 'minor' : s === 'NOMINAL' ? '' : 'off'} ${/FLASHING/.test(s) ? 'flash' : ''}" data-ann="${k}">${k}</div>`; }).join(''));
+  if (pinsOpen) { if (OPT.pins === false) return pinsView(false); if (PU) PU.update(); put('cock', '<div class="b" style="flex:1" data-pins="1">Back to the MFD</div>'); return put('title', 'Pins'); }
   const l = $('list'), top = l ? l.scrollTop : 0;
   if (put('view', on ? PAGES[view]() : `<div class="fill"><div class="center"><div class="big">${S.connected && !S.stale ? 'No ship' : 'No signal'}</div><div class="note">${S.connected && !S.stale ? 'Sit in your ship and this MFD comes on.' : 'Waiting for live data from Star Citizen.'}</div></div></div>`) && $('list')) $('list').scrollTop = top;
   bar();
   const a = v[2] && `v_mfd_select_view_${v[2]}_short`, ar = (d, s) => `<div class="b ar ${has('v_mfd_movement_' + d + '_short') ? '' : 'nokey'}" style="font-size:20px" data-a="v_mfd_movement_${d}_short">${s}</div>`;
-  put('cock', `<div class="b ${sync ? 'on' : ''}" data-sync="1">Follow: ${sync ? 'on' : 'off'}</div>${a ? btn(a, 'Show in cockpit', { cls: 'wide' }) : '<div class="b wide" style="opacity:.35">No cockpit key for this page</div>'}${ar('left', '◀')}${ar('up', '▲')}${ar('down', '▼')}${ar('right', '▶')}<style>.wide{flex:1}#cock .ar.nokey::after{content:none}</style>`);
+  put('cock', `${OPT.pins === false ? '' : `<div class="b ${S.guide ? 'on' : ''}" style="width:84px" data-pins="1">Pins</div>`}<div class="b ${sync ? 'on' : ''}" data-sync="1">Follow: ${sync ? 'on' : 'off'}</div>${a ? btn(a, 'Show in cockpit', { cls: 'wide' }) : '<div class="b wide" style="opacity:.35">No cockpit key for this page</div>'}${ar('left', '◀')}${ar('up', '▲')}${ar('down', '▼')}${ar('right', '▶')}<style>.wide{flex:1}#cock .ar.nokey::after{content:none}</style>`);
   put('title', v[1]);
 }
 let inCockpit = '';   // the page we last opened in the cockpit
@@ -253,7 +256,7 @@ function show(id) {
 // ---- touch: a press counts when the finger lifts where it went down; sliding scrolls the list instead
 document.addEventListener('pointerdown', e => {
   if (finger) return; try { document.documentElement.setPointerCapture(e.pointerId); } catch { }   // a mouse let go outside this page still counts as let go
-  const el = e.target.closest('[data-a],[data-go],[data-tab],[data-sync],[data-ann]'), list = e.target.closest('.list');
+  const el = e.target.closest('[data-a],[data-go],[data-tab],[data-sync],[data-ann],[data-pins]'), list = e.target.closest('.list');
   finger = { id: e.pointerId, el, list, x: e.clientX, y: e.clientY, top: list ? list.scrollTop : 0, moved: false };
   if (!el) return; el.classList.add('down');
   if (el.dataset.hold && !el.classList.contains('nokey')) { finger.held = el.dataset.a; send(el.dataset.a, 'down'); }
@@ -270,6 +273,8 @@ function lift(e, cancel) {
   if (f.held) send(f.held, 'up');
   else if (el && !cancel && !f.moved && !f.done) {
     const d = el.dataset;
+    if (d.pins) return pinsView(!pinsOpen);
+    if (pinsOpen && (d.go || d.ann)) pinsView(false);
     if (d.go) show(VIEWS[(VIEWS.findIndex(v => v[0] === view) + +d.go + VIEWS.length) % VIEWS.length][0]);
     else if (d.tab) { tab = d.tab; keep('tab', tab); last.view = null; render(); if ($('list')) { $('list').scrollTop = 0; bar(); } }
     else if (d.sync) { sync = !sync; keep('sync', sync ? '1' : '0'); toast(sync ? 'Changing page here also changes it in the cockpit' : 'The cockpit MFD stays as it is'); }
@@ -288,7 +293,7 @@ let themeKey = '', MINE_COL = {};
 function theme() {
   const c = String(veh().class_name || '').split('_')[0].toUpperCase(), k = OPT.shipColors === false ? 'DEFAULT' : THEMES[c] || MINE_COL[c] ? c : 'CRUS'; if (k === themeKey) return; themeKey = k;
   const own = (MINE_COL[k] || {}).acc, t = THEMES[k] || THEMES.CRUS, hex = /^#[0-9a-f]{6}$/i.test(own || ''), r = document.documentElement.style;
-  r.setProperty('--acc', hex ? own : t.acc); r.setProperty('--glow', hex ? [1, 3, 5].map(i => parseInt(own.slice(i, i + 2), 16)).join(',') : t.glow);
+  r.setProperty('--acc', hex ? own : t.acc); r.setProperty('--acc2', t.acc2); r.setProperty('--glow', hex ? [1, 3, 5].map(i => parseInt(own.slice(i, i + 2), 16)).join(',') : t.glow);
 }
 let asking = false, askedAt = 0, infoFailed = false, OPT = {};
 async function info() {   // which buttons have a key or can go straight to the game, and the guns' real names

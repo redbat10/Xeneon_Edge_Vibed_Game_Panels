@@ -19,6 +19,12 @@ Star Citizen ──gRPC :2942──► bridge.js ──HTTP :29430──► mfd.
 | `mfd.html` | The panel page: grid of tiles, side info cards, ship STATUS holo, auto page switching, themes. |
 | `editor.html` | The customizer page (drag/resize tiles, pickers, all settings). |
 | `shared.js` | Icon drawing and maker colour themes, used by both pages. |
+| `gamelog.js` | Follows `Game.log`: contracts, stops, pick-up positions, trades, logbook. |
+| `route.js` | HAULING's best order: finds places by name or log position, plans the stops (in a worker thread when it is a lot). |
+| `places.js`, `geo.js` | The places of each system (downloaded once), and the maths for turning planets, bearings and distances. |
+| `pins.js`, `pins-ui.js` | PINS: the saved list with its 30 minute rule, and the page/MFD view of it. |
+| `guide.js` | The way back to a pin: where you are, which jump is best, bearing and distance. |
+| `eye.js`, `eye.ps1`, `eye-font.json` | READ POSITION: takes the top right corner of the game window and reads the `r_DisplayInfo` numbers. An unsure reading is refused. |
 | `keys.js` | Keybinds: reads default binds from `Data.p4k` + your `actionmaps.xml`, picks spare keys, sends keys (SendInput via inline C#). |
 | `pb.js` | Minimal protobuf reader/writer + schema extraction from the game exe. |
 | `p4k.js`, `cryxml.js` | Read files out of `Data.p4k` (ZIP64 + zstd) and CryEngine binary XML. |

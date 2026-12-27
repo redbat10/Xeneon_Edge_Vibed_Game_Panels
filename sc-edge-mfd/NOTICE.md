@@ -31,3 +31,6 @@ open-source Star Citizen tools. Thank you:
 - **Edge Cockpit** by pcanilho, github.com/pcanilho/edge-cockpit (GPL-3.0)
 
 Every line format was then checked against real 4.10 game logs before it was used.
+
+## VerseTime (planet sizes and day lengths)
+The radius and length of day of each planet and moon in `geo.js` come from VerseTime (https://github.com/dydrmr/VerseTime, GPL-3.0), measured by the Murphy Exploration Group. Nyx I was measured by us.
