@@ -86,6 +86,8 @@ controls), and the board makes room. Tap again and it goes back where it was. Wo
 ![RS table](docs/images/sc/sc-rs-table.png)
 **New: PINS with live directions back to your ship, and HAULING in the best order** (fewest system jumps, then least time in quantum):
 ![Directions to a pin](docs/images/sc/sc-guide.png)
+![Pins next to your buttons, on the MFD](docs/images/sc/sc-mfd-guide.png)
+![Pins](docs/images/sc/sc-pins.png)
 ![Cargo plan](docs/images/sc/sc-haul-plan.png)
 **HAULING and STASH** (contracts from the game log, refinery orders, ores with quality, blueprints and crafting, screen scans):
 ![Hauling route](docs/images/sc/sc-haul-route.png)

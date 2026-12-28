@@ -51,14 +51,32 @@ Shown with test data on the XENEON EDGE (2560 × 720). Colours follow the ship's
 **PINS**: places you want to find again: your parked ship, a rock you can't break yet, a cave.
 ![Pins](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-pins.png)
 
+**PINS › EDIT**: name it, say what it is, KEEP it for good. Typed on the panel, no keyboard needed.
+![Edit a pin](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-pins-edit.png)
+
 **PINS › DIRECTIONS**: the way back, live: which way to turn, how far, and a radar in your ship's colours.
 ![Directions to a pin](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-guide.png)
+
+**DIRECTIONS, radar only**: tap the arrow or the radar to switch between both, radar only and arrow only.
+![Radar only](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-guide-radar.png)
+
+**DIRECTIONS from far away**: which place to search in the star map and jump to, and how to go on from there.
+![Where to jump](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-guide-jump.png)
+
+**PINS on the MFD**: the same list next to your buttons, on any page.
+![Pins on the MFD](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mfd-pins.png)
+
+**DIRECTIONS on the MFD**
+![Directions on the MFD](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-mfd-guide.png)
 
 **HAULING › ROUTE**: your open contracts as stops, in the best order, read from the game log. It rearranges itself when you take another contract.
 ![Hauling route](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-route.png)
 
 **HAULING › CARGO PLAN**: the same trip with what to load and unload at each stop, and how full your ship is after it.
 ![Cargo plan](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-plan.png)
+
+**HAULING › CONTRACTS**: every open contract and what it asks for.
+![Contracts](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-contracts.png)
 
 **HAULING › LOGBOOK**: cargo sold and bought, with amounts.
 ![Hauling logbook](https://raw.githubusercontent.com/redbat10/Xeneon_Edge_Vibed_Game_Panels/main/docs/images/sc/sc-haul-log.png)
