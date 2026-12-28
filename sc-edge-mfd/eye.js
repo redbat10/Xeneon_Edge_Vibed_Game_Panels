@@ -56,13 +56,13 @@ class Eye {
   constructor(log) { this.log = log; this.ps = null; this.wait = null; this.why = ''; this.fails = 0; this.startAt = 0; }
   start() {
     if (this.ps) return true; if (this.fails && Date.now() - this.startAt < Math.min(300000, 5000 * 2 ** this.fails)) return false;   // keeps dying (antivirus): wait longer each time
-    this.startAt = Date.now(); let buf = ''; const ps = this.ps = spawn(WIN, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'eye.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    this.startAt = Date.now(); this.ready = false; let buf = ''; const ps = this.ps = spawn(WIN, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'eye.ps1')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     ps.stdout.on('data', d => { buf += d; if (buf.length > 2e6) buf = ''; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (this.ps === ps) this.answer(l); } });   // an old helper's late answer counts for nothing
     const gone = () => { if (this.ps === ps) { this.ps = null; this.fails++; this.answer('NO helper'); } }; ps.on('exit', gone); ps.on('error', e => { this.log('corner reader:', e.message); gone(); }); ps.stdin.on('error', () => { });
     return true;
   }
   answer(l) {
-    if (l === 'READY') return; const w = this.wait; if (!w) return; this.wait = null; const m = /^PIX (\d+) (\d+) (\S+)$/.exec(l);
+    if (l === 'READY') { this.ready = true; return; } const w = this.wait; if (!w) return; this.wait = null; const m = /^PIX (\d+) (\d+) (\S+)$/.exec(l);
     if (!m) { this.why = l.slice(3) || 'helper'; return w(null); }
     this.fails = 0; const pix = Buffer.from(m[3], 'base64'), pw = +m[1], h = +m[2]; if (pix.length !== pw * h) { this.why = 'helper'; return w(null); }
     let r = null; try { r = read({ pix, w: pw, h }); } catch (e) { this.log('corner reader:', e.message); } this.why = r ? '' : 'unreadable'; w(r);
@@ -71,7 +71,7 @@ class Eye {
   look() {
     clearTimeout(this.idle); this.idle = setTimeout(() => this.stop(), 60000); this.idle.unref();
     if (this.wait) return Promise.resolve(null); if (!this.start()) { this.why = 'helper'; return Promise.resolve(null); }
-    return new Promise(done => { const t = setTimeout(() => { if (this.wait) { this.fails++; this.stop(); this.why = 'helper'; } }, 8000); this.wait = r => { clearTimeout(t); done(r); }; try { this.ps.stdin.write('G\n'); } catch { } });
+    return new Promise(done => { const t = setTimeout(() => { if (this.wait) { if (!this.ready) this.fails++; this.stop(); this.why = 'helper'; } }, this.ready ? 8000 : 25000); this.wait = r => { clearTimeout(t); done(r); }; try { this.ps.stdin.write('G\n'); } catch { } });
   }
   stop() { clearTimeout(this.idle); const p = this.ps; this.ps = null; if (p) { try { p.stdin.end(); } catch { } setTimeout(() => { try { p.kill(); } catch { } }, 1500).unref(); } this.answer('NO stopped'); }
 }

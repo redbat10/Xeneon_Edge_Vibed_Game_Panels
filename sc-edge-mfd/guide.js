@@ -129,7 +129,7 @@ class Guide {
         o.dist = w.m; o.blocked = !w.clear ? near.name : ''; if (m.cam && !s.jumping) { const x = G.seen(m.cam, d); o.side = Math.round(x.side); o.up = Math.round(x.up); } o.speed = s.i ? s.i.speed : 0;
         const a = this.trail[this.trail.length - 1], z = this.trail.length > 1 && this.trail.slice(0, -1).reverse().find(q => a.t - q.t > 1500 && a.t - q.t < 60000); if (z && !ground) { const was = G.dist(z.root, tgt), is = G.dist(a.root, tgt); if (Math.abs(was - is) > 50) o.closing = Math.round((was - is) / ((a.t - z.t) / 1000)); }
       } else o.mode = 'where';
-      if (o.dist !== undefined && age < 60 && o.dist < (s.seated ? 150 : 25) + (o.mode === 'space' ? 150 : 0) && Math.abs(o.high || 0) < 500) { o.arrived = true; if (!this.done) { this.done = true; this.log('guide: arrived'); } } else if (this.done && (o.dist > 500 || o.dist === undefined)) { this.done = false; this.nextLook = 0; }
+      if (o.dist !== undefined && !p.rough && age < 60 && o.dist < (s.seated ? 150 : 25) + (o.mode === 'space' ? 150 : 0) && Math.abs(o.high || 0) < 500) { o.arrived = true; if (!this.done) { this.done = true; this.log('guide: arrived'); } } else if (this.done && (o.dist > 500 || o.dist === undefined)) { this.done = false; this.nextLook = 0; }
       // a jump, when it saves flying. Worked out again only when something changed: it looks at hundreds of places
       if (!(o.dist < FAR) && places) {
         const k = [p.id, here ? Math.round(o.dist / 50e3) : 'x', here && m.body, this.turns.has(p.body), Math.floor(t / 60000)].join(); if (k !== this.jumpKey) { this.jumpKey = k; const l = this.best(p, places); this.jump = { l, pass: null };

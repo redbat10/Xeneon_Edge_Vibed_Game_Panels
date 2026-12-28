@@ -795,7 +795,7 @@ async function dropPin() {   // the corner text when you allowed that (nothing i
     for (let i = 0, no = 0; i < 6 && !me && guideReads(); i++) {
       const r = MOCK ? mockEye && mockEye() : await eye.look(); if (!guideReads() || gen0 !== guide.gen) break;
       if (r) { const p = place(r, placesData(), sys); if (guide.fix({ ...p }, 'screen')) { me = p; src = 'screen'; } else await pause(400); }
-      else if (MOCK || eye.why === 'front') break; else if (eye.wait) await pause(400); else if (++no > 1) break;
+      else if (MOCK || eye.why === 'front') break; else if (eye.wait) { for (let k = 0; k < 20 && eye.wait; k++) await pause(400); } else if (++no > 1) break;   // GUIDE is looking just now: after that
     }
     if (gen0 !== guide.gen) return { ok: false, message: 'Not saved: you moved meanwhile. Try again' };
     if (!me) {
